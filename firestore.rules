@@ -16,91 +16,79 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
-    function incoming() {
-      return request.resource.data;
+    // Test connection doc
+    match /test/{docId} {
+      allow get: if true;
     }
 
-    function existing() {
-      return resource.data;
+    // ================= TEACHER PRIVATE DATA ================= //
+    // Path: teachers/{teacherId}
+    match /teachers/{teacherId} {
+      allow get: if isOwner(teacherId) || isSignedIn();
+      allow write: if isOwner(teacherId);
+
+      // QuestionSets subcollection: teachers/{uid}/questionSets/{questionSetId}
+      // Giáo viên A sở hữu hoặc người khác đọc nếu được chia sẻ/công khai
+      match /questionSets/{questionSetId} {
+        allow create, update, delete: if isOwner(teacherId);
+        allow list: if isOwner(teacherId);
+        allow get: if isOwner(teacherId) || (resource.data.visibility in ['public', 'shared']);
+
+        match /questions/{questionId} {
+          allow get, list: if isOwner(teacherId) || (get(/databases/$(database)/documents/teachers/$(teacherId)/questionSets/$(questionSetId)).data.visibility in ['public', 'shared']);
+          allow create, update, delete: if isOwner(teacherId);
+        }
+      }
     }
 
-    // Validation for User profile
-    function isValidUser(data) {
-      return data.email is string && data.email.size() <= 150 &&
-             data.name is string && data.name.size() <= 100 &&
-             data.createdAt is string && data.createdAt.size() <= 50;
-    }
-
-    // Validation for QuestionSet
-    function isValidQuestionSet(data) {
-      return data.ownerId == request.auth.uid &&
-             data.title is string && data.title.size() > 0 && data.title.size() <= 200 &&
-             data.subject is string && data.subject.size() <= 100 &&
-             data.questionCount is number && data.questionCount >= 0 &&
-             data.visibility in ['private', 'shared', 'public'] &&
-             data.shareCode is string && data.shareCode.size() <= 20 &&
-             data.createdAt is string && data.createdAt.size() <= 50 &&
-             data.updatedAt is string && data.updatedAt.size() <= 50;
-    }
-
-    // Validation for Question
-    function isValidQuestion(data) {
-      return data.questionSetId is string && data.questionSetId.size() <= 128 &&
-             data.ownerId == request.auth.uid &&
-             data.question is string && data.question.size() > 0 && data.question.size() <= 2000 &&
-             data.points is number && data.points >= 0 && data.points <= 1000 &&
-             data.order is number &&
-             data.options is list && data.options.size() <= 10;
-    }
-
-    // Users collection
+    // User profile collection for compatibility
     match /users/{userId} {
-      allow get: if isOwner(userId);
-      allow list: if false;
-      allow create: if isOwner(userId) && isValidUser(incoming());
-      allow update: if isOwner(userId) && isValidUser(incoming());
-      allow delete: if false;
+      allow get: if isOwner(userId) || isSignedIn();
+      allow write: if isOwner(userId);
     }
 
-    // QuestionSets collection
+    // ================= SHARED & PUBLIC COLLECTIONS ================= //
+    // Public Question Sets (Thư viện cộng đồng cho giáo viên khám phá)
+    match /publicQuestionSets/{setId} {
+      allow read: if true;
+      allow create, update, delete: if isSignedIn();
+
+      match /questions/{questionId} {
+        allow read: if true;
+        allow write: if isSignedIn();
+      }
+    }
+
+    // Share Codes (Học sinh & giáo viên nhập mã 6 ký tự để vào chơi)
+    match /shareCodes/{shareCode} {
+      allow read: if true;
+      allow write: if isSignedIn();
+    }
+
+    // Shared Question Sets direct path
+    match /sharedQuestionSets/{setId} {
+      allow read: if true;
+      allow write: if isSignedIn();
+    }
+
+    // ================= LEGACY COMPATIBILITY ================= //
     match /questionSets/{questionSetId} {
-      // Single read: allowed if owner or if public/shared
-      allow get: if (isSignedIn() && existing().ownerId == request.auth.uid) ||
-                    (existing().visibility in ['public', 'shared']);
-      
-      // List: allowed for owner listing their own sets, or anyone querying public sets
-      allow list: if (isSignedIn() && resource.data.ownerId == request.auth.uid) ||
-                    (resource.data.visibility == 'public') ||
-                    (resource.data.visibility == 'shared');
+      allow get: if (resource.data.visibility in ['public', 'shared']) ||
+                    (isSignedIn() && resource.data.ownerId == request.auth.uid);
+      allow list: if isSignedIn() ||
+                    (resource.data.visibility in ['public', 'shared']);
+      allow create, update, delete: if isSignedIn();
 
-      allow create: if isSignedIn() && isValidQuestionSet(incoming());
-
-      allow update: if isSignedIn() &&
-                       existing().ownerId == request.auth.uid &&
-                       incoming().ownerId == request.auth.uid &&
-                       isValidQuestionSet(incoming());
-
-      allow delete: if isSignedIn() && existing().ownerId == request.auth.uid;
+      match /questions/{questionId} {
+        allow get, list: if isSignedIn() || (get(/databases/$(database)/documents/questionSets/$(questionSetId)).data.visibility in ['public', 'shared']);
+        allow create, update, delete: if isSignedIn();
+      }
     }
 
-    // Questions collection
     match /questions/{questionId} {
-      // Single read
-      allow get: if (isSignedIn() && existing().ownerId == request.auth.uid) ||
-                    (resource.data.questionSetId != null);
-
-      // List: Allow owner to list their questions or query questions of a set
-      allow list: if (isSignedIn() && resource.data.ownerId == request.auth.uid) ||
-                    (resource.data.questionSetId is string);
-
-      allow create: if isSignedIn() && isValidQuestion(incoming());
-
-      allow update: if isSignedIn() &&
-                       existing().ownerId == request.auth.uid &&
-                       incoming().ownerId == request.auth.uid &&
-                       isValidQuestion(incoming());
-
-      allow delete: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow get: if isSignedIn() || (resource.data.visibility in ['public', 'shared']);
+      allow list: if isSignedIn() || (resource.data.visibility in ['public', 'shared']);
+      allow create, update, delete: if isSignedIn();
     }
   }
 }

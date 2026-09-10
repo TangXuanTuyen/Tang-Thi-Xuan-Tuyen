@@ -42,6 +42,7 @@ export interface TeacherUser {
   uid: string;
   email: string;
   name: string;
+  photoURL?: string;
   school?: string;
   createdAt?: string;
 }

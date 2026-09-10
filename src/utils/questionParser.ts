@@ -9,14 +9,311 @@ export interface ParseResult {
 }
 
 /**
- * Normalizes text to assist in finding matching column headers
+ * Normalizes text to assist in finding matching column headers and comparing text.
+ * Strips Vietnamese diacritics, replaces đ/Đ with d, and trims.
  */
-function normalizeHeader(str: string): string {
-  return str
+export function normalizeText(str: string): string {
+  return String(str ?? '')
     .toLowerCase()
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[đĐ]/g, 'd')
     .trim();
+}
+
+/**
+ * Normalizes header keys to a clean alphanumeric string for fuzzy matching.
+ */
+export function cleanHeaderKey(str: string): string {
+  return normalizeText(str)
+    .replace(/[^a-z0-9]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Strips option prefix such as "A. ", "A) ", "A: ", "A - " from option cell content
+ */
+export function cleanLeadingOptionPrefix(val: string, letter: string): string {
+  const s = String(val ?? '').trim();
+  return s.replace(new RegExp(`^${letter}\\s*[.)\\-:]\\s*`, 'i'), '').trim();
+}
+
+/**
+ * Cleans question numbering prefix like "Câu 1: ", "Bài 1. ", "Question 1: "
+ */
+export function cleanLeadingQuestionPrefix(val: string): string {
+  const s = String(val ?? '').trim();
+  return s.replace(/^(?:câu|bài|question|q)\s*\d+[\s:.-]+/i, '').trim();
+}
+
+export type ColumnRole =
+  | 'QUESTION'
+  | 'OPT_A'
+  | 'OPT_B'
+  | 'OPT_C'
+  | 'OPT_D'
+  | 'ANSWER'
+  | 'EXPLANATION'
+  | 'SUBJECT'
+  | 'POINTS'
+  | 'TYPE'
+  | 'UNKNOWN';
+
+/**
+ * Classifies a column header key to accurately recognize question fields,
+ * individual option columns (A/B/C/D), and all variants of answer columns.
+ */
+export function classifyColumnHeader(headerKey: string): ColumnRole {
+  const norm = cleanHeaderKey(headerKey);
+  const compact = norm.replace(/\s+/g, '');
+
+  // 1. QUESTION COLUMN
+  if (
+    (norm.includes('cau hoi') ||
+      norm.includes('question') ||
+      norm.includes('de bai') ||
+      norm.includes('noi dung') ||
+      norm === 'content' ||
+      norm === 'title' ||
+      norm.includes('ten cau hoi')) &&
+    !norm.startsWith('dap an') &&
+    !norm.startsWith('cau tra loi') &&
+    !norm.includes('dap an')
+  ) {
+    return 'QUESTION';
+  }
+
+  // 2. EXPLANATION COLUMN
+  if (
+    norm.includes('giai thich') ||
+    norm.includes('explanation') ||
+    norm.includes('ghi chu') ||
+    norm.includes('ly do') ||
+    norm.includes('note')
+  ) {
+    return 'EXPLANATION';
+  }
+
+  // 3. SUBJECT / TOPIC COLUMN
+  if (
+    norm.includes('mon') ||
+    norm.includes('subject') ||
+    norm.includes('chu de') ||
+    norm.includes('topic') ||
+    norm.includes('linh vuc')
+  ) {
+    return 'SUBJECT';
+  }
+
+  // 4. POINTS COLUMN
+  if (norm.includes('diem') || norm.includes('point') || norm.includes('score')) {
+    return 'POINTS';
+  }
+
+  // 5. TYPE COLUMN
+  if (norm === 'type' || norm === 'loai' || norm.includes('loai cau hoi')) {
+    return 'TYPE';
+  }
+
+  // 6. SPECIFIC OPTION SINGLE-LETTER MATCHES (Only single letter A/B/C/D or single index 1/2/3/4)
+  // Must NOT match "Đáp án đúng", "Đáp án (A,B,C,D)", "Đáp án", "Đáp án chọn", etc.
+  if (
+    norm === 'a' ||
+    norm === '1' ||
+    /^(?:dap\s*an|phuong\s*an|option|opt|pa|cau|lua\s*chon)\s*[.:\-]?\s*[1a]$/.test(norm)
+  ) {
+    return 'OPT_A';
+  }
+  if (
+    norm === 'b' ||
+    norm === '2' ||
+    /^(?:dap\s*an|phuong\s*an|option|opt|pa|cau|lua\s*chon)\s*[.:\-]?\s*[2b]$/.test(norm)
+  ) {
+    return 'OPT_B';
+  }
+  if (
+    norm === 'c' ||
+    norm === '3' ||
+    /^(?:dap\s*an|phuong\s*an|option|opt|pa|cau|lua\s*chon)\s*[.:\-]?\s*[3c]$/.test(norm)
+  ) {
+    return 'OPT_C';
+  }
+  if (
+    norm === 'd' ||
+    norm === '4' ||
+    /^(?:dap\s*an|phuong\s*an|option|opt|pa|cau|lua\s*chon)\s*[.:\-]?\s*[4d]$/.test(norm)
+  ) {
+    return 'OPT_D';
+  }
+
+  // 7. ANSWER COLUMN
+  // Matches all known Vietnamese & English answer header conventions:
+  // "Đáp án đúng", "Đáp án", "Correct Answer", "correctAnswer", "Answer", "Correct",
+  // "Key", "Đ/A", "ĐA", "D/A", "DA", "Dap an", "Dapan", "Dap an dung", "DapAnDung",
+  // "Kết quả", "Phương án đúng", "Đáp án chuẩn", "Đáp án (A,B,C,D)", "Đáp án (A/B/C/D)", "Đáp án (A-D)", v.v.
+  if (
+    norm.includes('dap an dung') ||
+    compact.includes('dapandung') ||
+    norm.includes('phuong an dung') ||
+    compact.includes('phuongandung') ||
+    norm.includes('chinh xac') ||
+    norm.includes('chuan') ||
+    norm.includes('correct') ||
+    norm.includes('answer') ||
+    norm.includes('ket qua') ||
+    norm.includes('tra loi') ||
+    norm.includes('key') ||
+    norm === 'd a' ||
+    norm === 'da' ||
+    compact === 'da' ||
+    norm === 'd an' ||
+    compact === 'dan' ||
+    norm === 'dung' ||
+    norm === 'dap an' ||
+    compact === 'dapan' ||
+    norm.startsWith('dap an') ||
+    norm.startsWith('phuong an') ||
+    norm === 'ans' ||
+    norm === 'khoa'
+  ) {
+    return 'ANSWER';
+  }
+
+  return 'UNKNOWN';
+}
+
+/**
+ * Resolves teacher's raw correct answer (letters A-D, 1-4, option texts, prefixes)
+ * into a standardized uppercase letter ('A' | 'B' | 'C' | 'D') and 0-indexed position (0, 1, 2, 3).
+ * Trims whitespace, converts to uppercase, and removes any trailing periods or formatting.
+ */
+export function resolveCorrectAnswer(
+  rawAnswer: unknown,
+  options: string[] = [],
+  type: QuestionType = 'MULTIPLE_CHOICE'
+): { index: number; letter: 'A' | 'B' | 'C' | 'D'; raw: string; matched: boolean } {
+  const rawStr = String(rawAnswer ?? '').trim();
+
+  if (type === 'SHORT_ANSWER') {
+    return { index: 0, letter: 'A', raw: rawStr, matched: rawStr.length > 0 };
+  }
+
+  // If already a valid numeric index 0-3
+  if (typeof rawAnswer === 'number') {
+    if (rawAnswer >= 0 && rawAnswer < 4) {
+      const l = (['A', 'B', 'C', 'D'][rawAnswer] || 'A') as 'A' | 'B' | 'C' | 'D';
+      return { index: rawAnswer, letter: l, raw: rawStr, matched: true };
+    }
+    if (rawAnswer >= 1 && rawAnswer <= 4) {
+      const idx = rawAnswer - 1;
+      const l = (['A', 'B', 'C', 'D'][idx] || 'A') as 'A' | 'B' | 'C' | 'D';
+      return { index: idx, letter: l, raw: rawStr, matched: true };
+    }
+  }
+
+  if (!rawStr) {
+    return { index: 0, letter: 'A', raw: '', matched: false };
+  }
+
+  // Strip brackets, quotes, parentheticals, trailing dots/colons: e.g. "(B)", "[C]", "\"A\"", " C. ", "c:"
+  const stripped = rawStr
+    .replace(/^[([{<"']+|[)\]}>"']+$/g, '')
+    .trim()
+    .replace(/[.:\-)]+$/, '')
+    .trim();
+
+  const cleanStr = cleanHeaderKey(stripped);
+
+  // 1. Direct letter matching: A, B, C, D (handles "A", "b", "A.", "B)", "Đáp án B", "PA C", "Câu D", "Chọn A", "Đ/A: B", "Key: C", " C ")
+  const letterMatch = cleanStr.match(/^(?:dap\s*an|phuong\s*an|pa|cau|chon|option|key|d\s*a|da)?\s*([abcd])(?:[\s.:\-)\]]|$)/i);
+  if (letterMatch) {
+    const matchedLetter = letterMatch[1].toUpperCase() as 'A' | 'B' | 'C' | 'D';
+    const idx = ['A', 'B', 'C', 'D'].indexOf(matchedLetter);
+    if (idx !== -1) {
+      return { index: idx, letter: matchedLetter, raw: rawStr, matched: true };
+    }
+  }
+
+  // 2. 1-based number matching: 1, 2, 3, 4 (handles "1", "2.", "Đáp án 2", "PA 3")
+  const numMatch = cleanStr.match(/^(?:dap\s*an|phuong\s*an|pa|cau|chon|option)?\s*([1-4])(?:[\s.:\-)\]]|$)/i);
+  if (numMatch) {
+    const idx = parseInt(numMatch[1], 10) - 1;
+    const l = (['A', 'B', 'C', 'D'][idx] || 'A') as 'A' | 'B' | 'C' | 'D';
+    return { index: idx, letter: l, raw: rawStr, matched: true };
+  }
+
+  // 3. 0-based number: "0" -> 0 (Option A)
+  if (cleanStr === '0') {
+    return { index: 0, letter: 'A', raw: rawStr, matched: true };
+  }
+
+  // 4. Match against options text (if teacher wrote option content in the answer column)
+  if (options && options.length > 0) {
+    const cleanOpts = options.map((opt) =>
+      normalizeText(String(opt || '').replace(/^[a-d1-4]\s*[.)\-:]\s*/i, ''))
+    );
+    const cleanAnsText = normalizeText(stripped.replace(/^[a-d1-4]\s*[.)\-:]\s*/i, ''));
+
+    if (cleanAnsText) {
+      // Exact cleaned match
+      const exactIdx = cleanOpts.findIndex((opt) => opt && opt === cleanAnsText);
+      if (exactIdx !== -1) {
+        const l = (['A', 'B', 'C', 'D'][exactIdx] || 'A') as 'A' | 'B' | 'C' | 'D';
+        return { index: exactIdx, letter: l, raw: rawStr, matched: true };
+      }
+
+      // Exact raw option match
+      const rawOptIdx = options.findIndex((opt) => normalizeText(opt) === normalizeText(stripped));
+      if (rawOptIdx !== -1) {
+        const l = (['A', 'B', 'C', 'D'][rawOptIdx] || 'A') as 'A' | 'B' | 'C' | 'D';
+        return { index: rawOptIdx, letter: l, raw: rawStr, matched: true };
+      }
+
+      // Substring match
+      if (cleanAnsText.length >= 2) {
+        const subIdx = cleanOpts.findIndex(
+          (opt) => opt && (opt.includes(cleanAnsText) || cleanAnsText.includes(opt))
+        );
+        if (subIdx !== -1) {
+          const l = (['A', 'B', 'C', 'D'][subIdx] || 'A') as 'A' | 'B' | 'C' | 'D';
+          return { index: subIdx, letter: l, raw: rawStr, matched: true };
+        }
+      }
+    }
+  }
+
+  return { index: 0, letter: 'A', raw: rawStr, matched: false };
+}
+
+/**
+ * Universal helper to get the 0-indexed position (0, 1, 2, 3) of the correct answer
+ * from any Question object or representation.
+ */
+export function getCorrectOptionIndex(question: {
+  correctAnswer?: string | number;
+  options?: string[];
+  type?: QuestionType;
+}): number {
+  if (question.type === 'SHORT_ANSWER') return 0;
+  return resolveCorrectAnswer(question.correctAnswer, question.options, question.type).index;
+}
+
+/**
+ * Universal helper to get display text of the correct answer for preview & logs.
+ */
+export function getCorrectAnswerLabel(question: {
+  correctAnswer?: string | number;
+  options?: string[];
+  type?: QuestionType;
+}): string {
+  if (question.type === 'SHORT_ANSWER') {
+    return String(question.correctAnswer ?? '');
+  }
+  const idx = getCorrectOptionIndex(question);
+  const letter = ['A', 'B', 'C', 'D'][idx] || 'A';
+  const text = question.options?.[idx];
+  return text ? `${letter}. ${text}` : letter;
 }
 
 /**
@@ -38,7 +335,7 @@ export function parseQuickText(text: string, defaultSubject = 'Chung'): ParseRes
   if (isDelimited) {
     lines.forEach((line, index) => {
       // Ignore header row if detected
-      const lowerLine = normalizeHeader(line);
+      const lowerLine = cleanHeaderKey(line);
       if (index === 0 && (lowerLine.includes('cau hoi') || lowerLine.includes('question'))) {
         return;
       }
@@ -58,48 +355,43 @@ export function parseQuickText(text: string, defaultSubject = 'Chung'): ParseRes
         let expl = '';
         let pts = 20;
 
-        if (parts.length >= 7 && (parts[0].length < 25 && !parts[0].includes('?'))) {
+        if (parts.length >= 7 && parts[0].length < 25 && !parts[0].includes('?')) {
           // First part is Subject
           subj = parts[0] || defaultSubject;
           qText = parts[1];
-          optA = parts[2];
-          optB = parts[3];
-          optC = parts[4];
-          optD = parts[5];
+          optA = cleanLeadingOptionPrefix(parts[2], 'A');
+          optB = cleanLeadingOptionPrefix(parts[3], 'B');
+          optC = cleanLeadingOptionPrefix(parts[4], 'C');
+          optD = cleanLeadingOptionPrefix(parts[5], 'D');
           ansRaw = parts[6];
           expl = parts[7] || '';
           pts = parseInt(parts[8] || '20', 10) || 20;
         } else {
           qText = parts[0];
-          optA = parts[1];
-          optB = parts[2];
-          optC = parts[3];
-          optD = parts[4];
+          optA = cleanLeadingOptionPrefix(parts[1], 'A');
+          optB = cleanLeadingOptionPrefix(parts[2], 'B');
+          optC = cleanLeadingOptionPrefix(parts[3], 'C');
+          optD = cleanLeadingOptionPrefix(parts[4], 'D');
           ansRaw = parts[5];
           expl = parts[6] || '';
           pts = parseInt(parts[7] || '20', 10) || 20;
         }
 
-        const normalizedAns = ansRaw.toUpperCase().trim();
-        let correctIndex = 0;
-        if (normalizedAns === 'A' || normalizedAns === '1' || normalizedAns === optA.toUpperCase()) correctIndex = 0;
-        else if (normalizedAns === 'B' || normalizedAns === '2' || normalizedAns === optB.toUpperCase()) correctIndex = 1;
-        else if (normalizedAns === 'C' || normalizedAns === '3' || normalizedAns === optC.toUpperCase()) correctIndex = 2;
-        else if (normalizedAns === 'D' || normalizedAns === '4' || normalizedAns === optD.toUpperCase()) correctIndex = 3;
-        else {
-          const parsedNum = parseInt(normalizedAns, 10);
-          if (!isNaN(parsedNum) && parsedNum >= 0 && parsedNum <= 3) {
-            correctIndex = parsedNum;
-          }
-        }
+        const options = [
+          optA || 'Phương án A',
+          optB || 'Phương án B',
+          optC || 'Phương án C',
+          optD || 'Phương án D',
+        ];
+        const { index: correctIndex } = resolveCorrectAnswer(ansRaw, options, 'MULTIPLE_CHOICE');
 
         if (qText) {
           questions.push({
             id: `q-quick-${Date.now()}-${questions.length + 1}`,
             subject: subj,
             type: 'MULTIPLE_CHOICE',
-            question: qText,
-            options: [optA || 'Phương án A', optB || 'Phương án B', optC || 'Phương án C', optD || 'Phương án D'],
+            question: cleanLeadingQuestionPrefix(qText),
+            options,
             correctAnswer: correctIndex,
             explanation: expl,
             points: pts,
@@ -111,8 +403,8 @@ export function parseQuickText(text: string, defaultSubject = 'Chung'): ParseRes
           id: `q-quick-${Date.now()}-${questions.length + 1}`,
           subject: parts[2] || defaultSubject,
           type: 'SHORT_ANSWER',
-          question: parts[0],
-          correctAnswer: parts[1],
+          question: cleanLeadingQuestionPrefix(parts[0]),
+          correctAnswer: parts[1].trim(),
           explanation: parts[3] || '',
           points: 20,
         });
@@ -142,13 +434,22 @@ export function parseQuickText(text: string, defaultSubject = 'Chung'): ParseRes
         curOptions.push(`Phương án ${['A', 'B', 'C', 'D'][curOptions.length]}`);
       }
 
+      const cleanOpts = [
+        cleanLeadingOptionPrefix(curOptions[0], 'A'),
+        cleanLeadingOptionPrefix(curOptions[1], 'B'),
+        cleanLeadingOptionPrefix(curOptions[2], 'C'),
+        cleanLeadingOptionPrefix(curOptions[3], 'D'),
+      ];
+
+      const { index: resolvedIndex } = resolveCorrectAnswer(curAnswer, cleanOpts, 'MULTIPLE_CHOICE');
+
       questions.push({
         id: `q-paste-${Date.now()}-${questions.length + 1}`,
         subject: curSubject,
         type: 'MULTIPLE_CHOICE',
-        question: curQuestionText.trim(),
-        options: curOptions.slice(0, 4),
-        correctAnswer: typeof curAnswer === 'number' ? curAnswer : 0,
+        question: cleanLeadingQuestionPrefix(curQuestionText),
+        options: cleanOpts,
+        correctAnswer: resolvedIndex,
         explanation: curExplanation.trim(),
         points: curPoints,
       });
@@ -157,7 +458,7 @@ export function parseQuickText(text: string, defaultSubject = 'Chung'): ParseRes
         id: `q-paste-${Date.now()}-${questions.length + 1}`,
         subject: curSubject,
         type: 'SHORT_ANSWER',
-        question: curQuestionText.trim(),
+        question: cleanLeadingQuestionPrefix(curQuestionText),
         correctAnswer: String(curAnswer || 'Chính xác').trim(),
         explanation: curExplanation.trim(),
         points: curPoints,
@@ -178,9 +479,9 @@ export function parseQuickText(text: string, defaultSubject = 'Chung'): ParseRes
   const optBRegex = /^[bB][.)\-:]\s*(.*)$/;
   const optCRegex = /^[cC][.)\-:]\s*(.*)$/;
   const optDRegex = /^[dD][.)\-:]\s*(.*)$/;
-  const answerRegex = /^(?:đáp án|dap an|answer|key|chọn)[\s:.-]+(.*)$/i;
-  const explanationRegex = /^(?:giải thích|giai thich|explanation|lý do)[\s:.-]+(.*)$/i;
-  const subjectRegex = /^(?:môn|mon|chủ đề|chu de|subject)[\s:.-]+(.*)$/i;
+  const answerRegex = /^(?:đáp\s*án|dap\s*an|câu\s*trả\s*lời|cau\s*tra\s*loi|phương\s*án\s*đúng|phuong\s*an\s*dung|kết\s*quả|ket\s*qua|đ\/a|đa|da|chọn|chon|answer|key|correct)[\s:.-]+(.*)$/i;
+  const explanationRegex = /^(?:giải\s*thích|giai\s*thich|explanation|lý\s*do|ghi\s*chú|note)[\s:.-]+(.*)$/i;
+  const subjectRegex = /^(?:môn|mon|chủ\s*đề|chu\s*de|subject)[\s:.-]+(.*)$/i;
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
@@ -232,20 +533,8 @@ export function parseQuickText(text: string, defaultSubject = 'Chung'): ParseRes
     // Check Answer
     const ansMatch = line.match(answerRegex);
     if (ansMatch) {
-      const rawAns = ansMatch[1].trim().toUpperCase();
-      if (rawAns.startsWith('A') || rawAns === '1') curAnswer = 0;
-      else if (rawAns.startsWith('B') || rawAns === '2') curAnswer = 1;
-      else if (rawAns.startsWith('C') || rawAns === '3') curAnswer = 2;
-      else if (rawAns.startsWith('D') || rawAns === '4') curAnswer = 3;
-      else {
-        // Could be short answer or text
-        if (curOptions.length === 0) {
-          curType = 'SHORT_ANSWER';
-          curAnswer = ansMatch[1].trim();
-        } else {
-          curAnswer = 0;
-        }
-      }
+      const rawAns = ansMatch[1].trim();
+      curAnswer = rawAns;
       continue;
     }
 
@@ -291,7 +580,38 @@ export function parseExcelOrCSV(data: ArrayBuffer | string, defaultSubject = 'T�
     }
 
     const worksheet = workbook.Sheets[sheetName];
-    const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(worksheet, { defval: '' });
+
+    // Auto-detect header row index: score the first 10 rows to locate the true header row
+    const rawRows = XLSX.utils.sheet_to_json<unknown[]>(worksheet, { header: 1, defval: '' });
+    let headerRowIndex = 0;
+    let maxHeaderScore = 0;
+
+    for (let i = 0; i < Math.min(rawRows.length, 12); i++) {
+      const r = rawRows[i] || [];
+      const nonEmpty = r.filter((cell) => String(cell ?? '').trim() !== '').length;
+      if (nonEmpty < 2) continue;
+
+      let score = 0;
+      for (const cell of r) {
+        const cellStr = String(cell ?? '').trim();
+        if (!cellStr) continue;
+        const role = classifyColumnHeader(cellStr);
+        if (role === 'QUESTION') score += 4;
+        else if (role === 'ANSWER') score += 4;
+        else if (role === 'OPT_A' || role === 'OPT_B' || role === 'OPT_C' || role === 'OPT_D') score += 2;
+        else if (role === 'EXPLANATION' || role === 'SUBJECT' || role === 'POINTS') score += 1;
+      }
+
+      if (score > maxHeaderScore) {
+        maxHeaderScore = score;
+        headerRowIndex = i;
+      }
+    }
+
+    const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(worksheet, {
+      range: headerRowIndex,
+      defval: '',
+    });
 
     if (!rows || rows.length === 0) {
       return { success: false, questions: [], errors: ['Trang tính rỗng, không tìm thấy dữ liệu.'], warnings: [] };
@@ -301,7 +621,23 @@ export function parseExcelOrCSV(data: ArrayBuffer | string, defaultSubject = 'T�
     const errors: string[] = [];
     const warnings: string[] = [];
 
-    // Map column headers intelligently
+    // Check if the table has an ANSWER column in its headers
+    let sheetHasAnswerCol = false;
+    const sampleKeys = Object.keys(rows[0] || {});
+    for (const k of sampleKeys) {
+      if (classifyColumnHeader(k) === 'ANSWER') {
+        sheetHasAnswerCol = true;
+        break;
+      }
+    }
+
+    if (!sheetHasAnswerCol) {
+      warnings.push(
+        'CẢNH BÁO: Không phát hiện cột "Đáp án đúng" (hoặc "Đáp án", "Correct Answer", "Key") trong file Excel. Hệ thống tạm thời chọn đáp án A, vui lòng kiểm tra và sửa lại trước khi lưu!'
+      );
+    }
+
+    // Process each row
     rows.forEach((row, rowIndex) => {
       let questionText = '';
       let optA = '';
@@ -318,102 +654,111 @@ export function parseExcelOrCSV(data: ArrayBuffer | string, defaultSubject = 'T�
         const val = String(row[key] ?? '').trim();
         if (!val) continue;
 
-        const normKey = normalizeHeader(key);
+        const role = classifyColumnHeader(key);
 
-        if (
-          normKey.includes('cau hoi') ||
-          normKey.includes('question') ||
-          normKey.includes('de bai') ||
-          normKey.includes('noi dung') ||
-          normKey === 'content'
-        ) {
-          questionText = val;
-        } else if (
-          normKey === 'a' ||
-          normKey === 'dap an a' ||
-          normKey === 'phuong an a' ||
-          normKey === 'option a' ||
-          normKey === 'pa a'
-        ) {
-          optA = val;
-        } else if (
-          normKey === 'b' ||
-          normKey === 'dap an b' ||
-          normKey === 'phuong an b' ||
-          normKey === 'option b' ||
-          normKey === 'pa b'
-        ) {
-          optB = val;
-        } else if (
-          normKey === 'c' ||
-          normKey === 'dap an c' ||
-          normKey === 'phuong an c' ||
-          normKey === 'option c' ||
-          normKey === 'pa c'
-        ) {
-          optC = val;
-        } else if (
-          normKey === 'd' ||
-          normKey === 'dap an d' ||
-          normKey === 'phuong an d' ||
-          normKey === 'option d' ||
-          normKey === 'pa d'
-        ) {
-          optD = val;
-        } else if (
-          normKey.includes('dap an dung') ||
-          normKey.includes('correct') ||
-          normKey.includes('key') ||
-          normKey === 'dap an' ||
-          normKey === 'answer'
-        ) {
-          answerRaw = val;
-        } else if (normKey.includes('mon') || normKey.includes('subject') || normKey.includes('chu de')) {
-          subject = val;
-        } else if (normKey.includes('giai thich') || normKey.includes('explanation') || normKey.includes('ghi chu')) {
-          explanation = val;
-        } else if (normKey.includes('diem') || normKey.includes('point') || normKey.includes('score')) {
-          points = parseInt(val, 10) || 20;
-        } else if (normKey.includes('loai') || normKey.includes('type')) {
-          if (val.toLowerCase().includes('ngan') || val.toLowerCase().includes('short') || val.toLowerCase().includes('tu luan')) {
-            type = 'SHORT_ANSWER';
+        switch (role) {
+          case 'QUESTION':
+            questionText = val;
+            break;
+          case 'ANSWER':
+            answerRaw = val;
+            break;
+          case 'OPT_A':
+            optA = cleanLeadingOptionPrefix(val, 'A');
+            break;
+          case 'OPT_B':
+            optB = cleanLeadingOptionPrefix(val, 'B');
+            break;
+          case 'OPT_C':
+            optC = cleanLeadingOptionPrefix(val, 'C');
+            break;
+          case 'OPT_D':
+            optD = cleanLeadingOptionPrefix(val, 'D');
+            break;
+          case 'EXPLANATION':
+            explanation = val;
+            break;
+          case 'SUBJECT':
+            subject = val;
+            break;
+          case 'POINTS':
+            points = parseInt(val, 10) || 20;
+            break;
+          case 'TYPE': {
+            const normVal = normalizeText(val);
+            if (
+              normVal.includes('ngan') ||
+              normVal.includes('short') ||
+              normVal.includes('tu luan') ||
+              normVal.includes('dien tu')
+            ) {
+              type = 'SHORT_ANSWER';
+            }
+            break;
+          }
+          default:
+            break;
+        }
+      }
+
+      // If headers didn't capture columns, check positional fallback (if row has values in columns 0..6)
+      if (!questionText) {
+        const rowVals = Object.values(row).map((v) => String(v ?? '').trim());
+        if (rowVals.length >= 6) {
+          let startIdx = 0;
+          if (/^\d+$/.test(rowVals[0]) && rowVals[1]) {
+            startIdx = 1;
+          }
+          if (rowVals[startIdx]) {
+            questionText = rowVals[startIdx];
+            optA = cleanLeadingOptionPrefix(rowVals[startIdx + 1] || '', 'A');
+            optB = cleanLeadingOptionPrefix(rowVals[startIdx + 2] || '', 'B');
+            optC = cleanLeadingOptionPrefix(rowVals[startIdx + 3] || '', 'C');
+            optD = cleanLeadingOptionPrefix(rowVals[startIdx + 4] || '', 'D');
+            answerRaw = rowVals[startIdx + 5] || '';
+            if (rowVals[startIdx + 6]) explanation = rowVals[startIdx + 6];
           }
         }
       }
 
       // If question text found
       if (questionText) {
-        if (optA || optB || optC || optD) {
-          type = 'MULTIPLE_CHOICE';
-          const normAns = answerRaw.toUpperCase().trim();
-          let correctIdx = 0;
-          if (normAns === 'A' || normAns === '1' || normAns === optA.toUpperCase()) correctIdx = 0;
-          else if (normAns === 'B' || normAns === '2' || normAns === optB.toUpperCase()) correctIdx = 1;
-          else if (normAns === 'C' || normAns === '3' || normAns === optC.toUpperCase()) correctIdx = 2;
-          else if (normAns === 'D' || normAns === '4' || normAns === optD.toUpperCase()) correctIdx = 3;
-          else {
-            const num = parseInt(normAns, 10);
-            if (!isNaN(num) && num >= 0 && num <= 3) correctIdx = num;
+        const hasOptions = Boolean(optA || optB || optC || optD);
+        const isShort = type === 'SHORT_ANSWER' || (!hasOptions && answerRaw.trim().length > 0);
+
+        if (isShort) {
+          // Short answer: preserve verbatim text from teacher
+          questions.push({
+            id: `q-excel-${Date.now()}-${rowIndex + 1}`,
+            subject,
+            type: 'SHORT_ANSWER',
+            question: cleanLeadingQuestionPrefix(questionText),
+            correctAnswer: answerRaw.trim(),
+            explanation,
+            points,
+          });
+        } else {
+          const options = [
+            optA || 'Phương án A',
+            optB || 'Phương án B',
+            optC || 'Phương án C',
+            optD || 'Phương án D',
+          ];
+          const resolved = resolveCorrectAnswer(answerRaw, options, 'MULTIPLE_CHOICE');
+
+          if (!resolved.matched && sheetHasAnswerCol) {
+            warnings.push(
+              `Câu ${rowIndex + 1} ("${cleanLeadingQuestionPrefix(questionText).slice(0, 30)}..."): Không tìm thấy giá trị đáp án hợp lệ trong file (giá trị: "${answerRaw || 'ô trống'}"). Hệ thống tạm gán A, vui lòng kiểm tra lại.`
+            );
           }
 
           questions.push({
             id: `q-excel-${Date.now()}-${rowIndex + 1}`,
             subject,
             type: 'MULTIPLE_CHOICE',
-            question: questionText,
-            options: [optA || 'Phương án A', optB || 'Phương án B', optC || 'Phương án C', optD || 'Phương án D'],
-            correctAnswer: correctIdx,
-            explanation,
-            points,
-          });
-        } else {
-          // Short answer
-          questions.push({
-            id: `q-excel-${Date.now()}-${rowIndex + 1}`,
-            subject,
-            type: 'SHORT_ANSWER',
-            question: questionText,
-            correctAnswer: answerRaw || 'Đúng',
+            question: cleanLeadingQuestionPrefix(questionText),
+            options,
+            correctAnswer: resolved.letter, // Explicitly letter 'A', 'B', 'C', 'D'
             explanation,
             points,
           });
@@ -506,10 +851,10 @@ export function exportQuestionsToExcel(questions: Question[], fileName = 'bo_cau
   const exportRows = questions.map((q, idx) => {
     let answerText = '';
     if (q.type === 'MULTIPLE_CHOICE') {
-      const idxAns = Number(q.correctAnswer) || 0;
+      const idxAns = getCorrectOptionIndex(q);
       answerText = ['A', 'B', 'C', 'D'][idxAns] || 'A';
     } else {
-      answerText = String(q.correctAnswer);
+      answerText = String(q.correctAnswer ?? '');
     }
 
     return {

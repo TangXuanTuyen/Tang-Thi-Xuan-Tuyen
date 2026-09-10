@@ -5,7 +5,6 @@ import {
   Maximize, 
   Minimize, 
   Users, 
-  HelpCircle, 
   Settings as SettingsIcon, 
   Award, 
   Trophy, 
@@ -23,14 +22,14 @@ interface NavbarProps {
   settings: GameSettings;
   onUpdateSettings: (newSettings: Partial<GameSettings>) => void;
   onOpenTeams: () => void;
-  onOpenQuestions: () => void;
+  onOpenQuestions?: () => void;
   onOpenSettings: () => void;
   onOpenLeaderboard: () => void;
   onOpenCertificate: () => void;
   isFullscreen: boolean;
   onToggleFullscreen: () => void;
-  totalQuestions: number;
-  activeQuestionsCount: number;
+  totalQuestions?: number;
+  activeQuestionsCount?: number;
   activeQuestionSetName?: string;
   currentTeacher: TeacherUser | null;
   onOpenAuth: () => void;
@@ -43,15 +42,11 @@ export const Navbar: React.FC<NavbarProps> = ({
   settings,
   onUpdateSettings,
   onOpenTeams,
-  onOpenQuestions,
   onOpenSettings,
   onOpenLeaderboard,
   onOpenCertificate,
   isFullscreen,
   onToggleFullscreen,
-  totalQuestions,
-  activeQuestionsCount,
-  activeQuestionSetName,
   currentTeacher,
   onOpenAuth,
   onOpenTeacherBank,
@@ -73,9 +68,6 @@ export const Navbar: React.FC<NavbarProps> = ({
               AI CHỌN NGƯỜI
             </span>
           </div>
-          <p className="text-xs text-slate-400 font-medium hidden md:block">
-            {settings.schoolName || 'Lớp Học'} • {settings.classroomName || 'Game Show Giáo Dục'}
-          </p>
         </div>
       </div>
 
@@ -148,19 +140,6 @@ export const Navbar: React.FC<NavbarProps> = ({
         >
           <Users size={15} className="text-orange-400" />
           <span className="hidden lg:inline">Đội chơi</span>
-        </button>
-
-        {/* Questions Management */}
-        <button
-          onClick={onOpenQuestions}
-          className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white rounded-lg text-xs font-semibold border border-slate-700 transition shadow-sm"
-          title={`Bộ câu hỏi: ${activeQuestionSetName || 'Mặc định'} (${totalQuestions} câu)`}
-        >
-          <HelpCircle size={15} className="text-blue-400" />
-          <span className="hidden lg:inline">Bộ câu hỏi</span>
-          <span className="text-[10px] bg-blue-500/20 text-blue-300 font-bold px-1.5 py-0.2 rounded-full border border-blue-500/30">
-            {totalQuestions}
-          </span>
         </button>
 
         {/* Leaderboard / End Game */}

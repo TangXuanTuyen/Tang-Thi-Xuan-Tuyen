@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { Question, Team, PlayerSlot } from '../types';
 import { soundFx } from '../utils/soundEffects';
+import { getCorrectOptionIndex as getIndexFromParser } from '../utils/questionParser';
 
 interface QuestionPanelProps {
   question: Question;
@@ -33,44 +34,7 @@ interface QuestionPanelProps {
  * from various teacher input formats (numbers, letters A-D, option text).
  */
 export function getCorrectOptionIndex(question: Question): number {
-  const raw = question.correctAnswer;
-  if (typeof raw === 'number') {
-    if (raw >= 0 && raw < 4) return raw;
-    if (raw >= 1 && raw <= 4) return raw - 1; // 1-indexed handling
-  }
-
-  const str = String(raw ?? '').trim();
-
-  // Exact 0-3 index
-  if (/^[0-3]$/.test(str)) {
-    return parseInt(str, 10);
-  }
-
-  // Exact 1-4 index
-  if (str === '4') return 3;
-
-  const upper = str.toUpperCase();
-  if (upper === 'A' || upper.startsWith('A.') || upper.startsWith('A:') || upper.startsWith('A -')) return 0;
-  if (upper === 'B' || upper.startsWith('B.') || upper.startsWith('B:') || upper.startsWith('B -')) return 1;
-  if (upper === 'C' || upper.startsWith('C.') || upper.startsWith('C:') || upper.startsWith('C -')) return 2;
-  if (upper === 'D' || upper.startsWith('D.') || upper.startsWith('D:') || upper.startsWith('D -')) return 3;
-
-  // Match against options text
-  if (question.options && question.options.length > 0) {
-    const foundExact = question.options.findIndex(
-      (opt) => opt.trim().toLowerCase() === str.toLowerCase()
-    );
-    if (foundExact !== -1) return foundExact;
-
-    const foundPartial = question.options.findIndex((opt) => {
-      const optClean = opt.trim().toLowerCase();
-      const strClean = str.toLowerCase();
-      return optClean.includes(strClean) || strClean.includes(optClean);
-    });
-    if (foundPartial !== -1) return foundPartial;
-  }
-
-  return 0; // default fallback
+  return getIndexFromParser(question);
 }
 
 /**
@@ -82,11 +46,13 @@ export function checkShortAnswerMatch(correctRaw: string | number | undefined, u
   const userStr = userInput.trim().toLowerCase();
   if (correctStr === userStr) return true;
 
-  // Accent & punctuation normalization for flexible Vietnamese matching
+  // Accent, 'đ' & punctuation normalization for flexible Vietnamese matching
   const normalize = (s: string) =>
     s
+      .toLowerCase()
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[đĐ]/g, 'd')
       .replace(/[.,/#!$%^&*;:{}=\-_`~()?"']/g, '')
       .replace(/\s+/g, ' ')
       .trim();

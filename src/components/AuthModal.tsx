@@ -18,7 +18,8 @@ import {
   loginTeacher, 
   registerTeacher, 
   resetPassword, 
-  loginWithGoogleTeacher 
+  loginWithGoogleTeacher,
+  formatAuthError
 } from '../services/firebase';
 import { TeacherUser } from '../types';
 
@@ -58,29 +59,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setMode(newMode);
   };
 
-  const mapFirebaseError = (error: unknown): string => {
-    const code = (error as { code?: string })?.code || '';
-    if (code === 'auth/user-not-found' || code === 'auth/wrong-password' || code === 'auth/invalid-credential') {
-      return 'Email hoặc mật khẩu không chính xác. Vui lòng kiểm tra lại.';
-    }
-    if (code === 'auth/email-already-in-use') {
-      return 'Email này đã được đăng ký. Vui lòng chọn "Đăng nhập" hoặc bấm "Quên mật khẩu".';
-    }
-    if (code === 'auth/weak-password') {
-      return 'Mật khẩu cần có tối thiểu 6 ký tự để đảm bảo an toàn.';
-    }
-    if (code === 'auth/invalid-email') {
-      return 'Định dạng email không hợp lệ (Ví dụ: giaovien@truong.edu.vn).';
-    }
-    if (code === 'auth/network-request-failed') {
-      return 'Mất kết nối mạng. Vui lòng kiểm tra đường truyền internet.';
-    }
-    if (code === 'auth/popup-closed-by-user') {
-      return 'Cửa sổ đăng nhập Google đã bị đóng.';
-    }
-    return (error as Error)?.message || 'Đã xảy ra lỗi trong quá trình xử lý. Vui lòng thử lại.';
-  };
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
@@ -100,7 +78,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           onClose();
         }, 600);
       } catch (err) {
-        setErrorMsg(mapFirebaseError(err));
+        setErrorMsg(formatAuthError(err));
       } finally {
         setLoading(false);
       }
@@ -126,7 +104,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           onClose();
         }, 600);
       } catch (err) {
-        setErrorMsg(mapFirebaseError(err));
+        setErrorMsg(formatAuthError(err));
       } finally {
         setLoading(false);
       }
@@ -138,9 +116,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       try {
         setLoading(true);
         await resetPassword(email);
-        setSuccessMsg(`Hệ thống đã gửi link đặt lại mật khẩu đến email ${email}. Thầy/Cô vui lòng kiểm tra hộp thư đến (hoặc hòm thư rác / Spam).`);
+        setSuccessMsg(`Hệ thống đã gửi link đặt lại mật khẩu đến email ${email}. Thầy/Cô vui lòng kiểm tra hộp thư đến (hoặc thư rác/Spam).`);
       } catch (err) {
-        setErrorMsg(mapFirebaseError(err));
+        setErrorMsg(formatAuthError(err));
       } finally {
         setLoading(false);
       }
@@ -159,7 +137,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         onClose();
       }, 600);
     } catch (err) {
-      setErrorMsg(mapFirebaseError(err));
+      setErrorMsg(formatAuthError(err));
     } finally {
       setLoading(false);
     }
@@ -197,9 +175,41 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         <div className="p-6 space-y-4">
           {/* Notifications */}
           {errorMsg && (
-            <div className="p-3 bg-red-950/40 border border-red-500/40 rounded-xl flex items-start gap-2.5 text-xs text-red-300">
-              <AlertCircle size={17} className="shrink-0 text-red-400 mt-0.5" />
-              <p className="leading-relaxed font-medium">{errorMsg}</p>
+            <div className="space-y-2">
+              <div className="p-3 bg-red-950/50 border border-red-500/50 rounded-xl flex items-start gap-2.5 text-xs text-red-300">
+                <AlertCircle size={17} className="shrink-0 text-red-400 mt-0.5" />
+                <div className="leading-relaxed font-medium">{errorMsg}</div>
+              </div>
+
+              {errorMsg.includes('operation-not-allowed') && (
+                <div className="p-3 bg-amber-950/40 border border-amber-500/40 rounded-xl text-xs text-amber-200 space-y-1.5">
+                  <div className="font-bold flex items-center gap-1.5 text-amber-300">
+                    <Sparkles size={14} />
+                    <span>Hướng dẫn bật Google Sign-in trên Firebase Console:</span>
+                  </div>
+                  <ol className="list-decimal list-inside space-y-1 text-slate-300 pl-1 text-[11px] leading-relaxed">
+                    <li>Mở Firebase Console dự án <strong className="text-white font-mono">gen-lang-client-0600707818</strong></li>
+                    <li>Vào mục <strong className="text-white">Authentication</strong> → Chọn thẻ <strong className="text-white">Sign-in method</strong></li>
+                    <li>Tại danh sách provider, chọn <strong className="text-amber-400">Google</strong></li>
+                    <li>Bật công tắc <strong className="text-emerald-400">Enable</strong>, chọn email hỗ trợ rồi bấm <strong className="text-white">Save</strong></li>
+                  </ol>
+                </div>
+              )}
+
+              {errorMsg.includes('unauthorized-domain') && (
+                <div className="p-3 bg-amber-950/40 border border-amber-500/40 rounded-xl text-xs text-amber-200 space-y-1.5">
+                  <div className="font-bold flex items-center gap-1.5 text-amber-300">
+                    <Sparkles size={14} />
+                    <span>Hướng dẫn thêm tên miền vào Firebase Console:</span>
+                  </div>
+                  <ol className="list-decimal list-inside space-y-1 text-slate-300 pl-1 text-[11px] leading-relaxed">
+                    <li>Mở Firebase Console dự án <strong className="text-white font-mono">gen-lang-client-0600707818</strong></li>
+                    <li>Vào mục <strong className="text-white">Authentication</strong> → Chọn tab <strong className="text-white">Settings</strong></li>
+                    <li>Tìm phần <strong className="text-white">Authorized domains</strong> (Miền được ủy quyền)</li>
+                    <li>Bấm <strong className="text-amber-400">Add domain</strong> và nhập: <code className="bg-slate-800 px-1 py-0.5 rounded text-amber-300 font-mono">tang-thi-xuan-tuyen.vercel.app</code></li>
+                  </ol>
+                </div>
+              )}
             </div>
           )}
 
@@ -207,6 +217,47 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             <div className="p-3 bg-emerald-950/40 border border-emerald-500/40 rounded-xl flex items-start gap-2.5 text-xs text-emerald-300">
               <CheckCircle2 size={17} className="shrink-0 text-emerald-400 mt-0.5" />
               <p className="leading-relaxed font-medium">{successMsg}</p>
+            </div>
+          )}
+
+          {/* Quick Google Sign-In button for Teachers (available for both LOGIN and REGISTER) */}
+          {(mode === 'LOGIN' || mode === 'REGISTER') && (
+            <div className="space-y-3">
+              <button
+                type="button"
+                id="btn-google-login"
+                onClick={handleGoogleLogin}
+                disabled={loading}
+                className="w-full py-3 px-4 bg-white hover:bg-slate-100 active:scale-[0.99] text-slate-800 font-extrabold text-xs rounded-xl shadow-md border border-slate-200 transition flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-50"
+              >
+                <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24">
+                  <path
+                    fill="#4285F4"
+                    d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.66-5.17 3.66-9.17z"
+                  />
+                  <path
+                    fill="#34A853"
+                    d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.1-6.72-4.93H1.26v3.15C3.27 21.36 7.33 24 12 24z"
+                  />
+                  <path
+                    fill="#FBBC05"
+                    d="M5.28 14.27c-.25-.72-.38-1.49-.38-2.27s.13-1.55.38-2.27V6.58H1.26C.46 8.16 0 9.97 0 12s.46 3.84 1.26 5.42l4.02-3.15z"
+                  />
+                  <path
+                    fill="#EA4335"
+                    d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.33 0 3.27 2.64 1.26 6.58l4.02 3.15c.95-2.83 3.6-4.98 6.72-4.98z"
+                  />
+                </svg>
+                <span>Đăng nhập với Google</span>
+              </button>
+
+              <div className="relative flex py-1 items-center">
+                <div className="flex-grow border-t border-slate-800"></div>
+                <span className="flex-shrink mx-3 text-[10px] uppercase font-bold text-slate-500 tracking-wider">
+                  Hoặc đăng nhập bằng Email & Mật khẩu
+                </span>
+                <div className="flex-grow border-t border-slate-800"></div>
+              </div>
             </div>
           )}
 
@@ -342,46 +393,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               )}
             </button>
           </form>
-
-          {/* Google Sign-in Alternative */}
-          {mode === 'LOGIN' && (
-            <>
-              <div className="relative flex py-2 items-center">
-                <div className="flex-grow border-t border-slate-800"></div>
-                <span className="flex-shrink mx-3 text-[10px] uppercase font-bold text-slate-500 tracking-wider">
-                  Hoặc
-                </span>
-                <div className="flex-grow border-t border-slate-800"></div>
-              </div>
-
-              <button
-                type="button"
-                onClick={handleGoogleLogin}
-                disabled={loading}
-                className="w-full py-2.5 px-4 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-bold text-xs rounded-xl transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
-              >
-                <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24">
-                  <path
-                    fill="#4285F4"
-                    d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.66-5.17 3.66-9.17z"
-                  />
-                  <path
-                    fill="#34A853"
-                    d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.1-6.72-4.93H1.26v3.15C3.27 21.36 7.33 24 12 24z"
-                  />
-                  <path
-                    fill="#FBBC05"
-                    d="M5.28 14.27c-.25-.72-.38-1.49-.38-2.27s.13-1.55.38-2.27V6.58H1.26C.46 8.16 0 9.97 0 12s.46 3.84 1.26 5.42l4.02-3.15z"
-                  />
-                  <path
-                    fill="#EA4335"
-                    d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.33 0 3.27 2.64 1.26 6.58l4.02 3.15c.95-2.83 3.6-4.98 6.72-4.98z"
-                  />
-                </svg>
-                <span>Đăng nhập với Google</span>
-              </button>
-            </>
-          )}
 
           {/* Toggle Modes Footer */}
           <div className="pt-2 text-center text-xs text-slate-400">

@@ -49,15 +49,24 @@
         "explanation": { "type": "string", "description": "Explanation for the correct answer", "maxLength": 2000 },
         "imageUrl": { "type": "string", "description": "Optional illustration image URL", "maxLength": 1000 },
         "points": { "type": "number", "description": "Points awarded for correct answer" },
-        "subject": { "type": "string", "description": "Subject category", "maxLength": 100 }
+        "subject": { "type": "string", "description": "Subject category", "maxLength": 100 },
+        "visibility": { "type": "string", "enum": ["private", "shared", "public"], "description": "Access level mirrored from parent set" }
       },
       "required": ["questionSetId", "ownerId", "order", "question", "correctAnswer", "points"]
     }
   },
   "firestore": {
+    "/teachers/{teacherId}": {
+      "schema": "User",
+      "description": "Teacher profile and account settings"
+    },
+    "/teachers/{teacherId}/questionSets/{questionSetId}": {
+      "schema": "QuestionSet",
+      "description": "Private question sets owned by specific teacher UID"
+    },
     "/users/{userId}": {
       "schema": "User",
-      "description": "Private teacher profile documents"
+      "description": "Private teacher profile documents for compatibility"
     },
     "/questionSets/{questionSetId}": {
       "schema": "QuestionSet",

@@ -42,12 +42,13 @@ import {
   getMyQuestionSets, 
   getPublicQuestionSets, 
   getQuestionsForSet, 
+  loadQuestionsForGame,
   createQuestionSetInDb, 
   updateQuestionSetInDb, 
   deleteQuestionSetFromDb, 
   copyQuestionSetToMyAccount 
 } from '../services/firebase';
-import { parseExcelOrCSV, downloadSampleExcel, ParseResult } from '../utils/questionParser';
+import { parseExcelOrCSV, downloadSampleExcel, ParseResult, getCorrectOptionIndex, getCorrectAnswerLabel } from '../utils/questionParser';
 
 interface TeacherBankModalProps {
   isOpen: boolean;
@@ -55,6 +56,7 @@ interface TeacherBankModalProps {
   teacher: TeacherUser;
   onLogout: () => void;
   onPlaySet: (set: QuestionSet, questions: Question[]) => void;
+  onSyncQuestionSets?: () => void;
 }
 
 type BankTab = 'MY_SETS' | 'CREATE_SET' | 'IMPORT_EXCEL' | 'COMMUNITY_LIBRARY';
@@ -88,6 +90,7 @@ export const TeacherBankModal: React.FC<TeacherBankModalProps> = ({
   teacher,
   onLogout,
   onPlaySet,
+  onSyncQuestionSets,
 }) => {
   const [activeTab, setActiveTab] = useState<BankTab>('MY_SETS');
   
@@ -138,6 +141,7 @@ export const TeacherBankModal: React.FC<TeacherBankModalProps> = ({
       setLoadingMySets(true);
       const sets = await getMyQuestionSets(teacher.uid);
       setMySets(sets);
+      onSyncQuestionSets?.();
     } catch (err) {
       console.error(err);
       setStatusMessage({ type: 'error', text: 'Không thể tải danh sách bộ câu hỏi. Vui lòng kiểm tra kết nối.' });
@@ -207,7 +211,7 @@ export const TeacherBankModal: React.FC<TeacherBankModalProps> = ({
   const handleStartEditSet = async (set: QuestionSet) => {
     try {
       showNotice('info', 'Đang tải toàn bộ câu hỏi của bộ...');
-      const fullQuestions = await getQuestionsForSet(set.id);
+      const fullQuestions = await getQuestionsForSet(set.id, set.ownerId || teacher.uid);
       setEditingSetId(set.id);
       setEditTitle(set.title || set.name);
       setEditDescription(set.description || '');
@@ -294,7 +298,7 @@ export const TeacherBankModal: React.FC<TeacherBankModalProps> = ({
   const handleDuplicateSet = async (set: QuestionSet) => {
     try {
       showNotice('info', 'Đang tạo bản sao...');
-      const questions = await getQuestionsForSet(set.id);
+      const questions = await getQuestionsForSet(set.id, set.ownerId || teacher.uid);
       await createQuestionSetInDb(
         teacher,
         {
@@ -330,18 +334,30 @@ export const TeacherBankModal: React.FC<TeacherBankModalProps> = ({
 
   // Play Set In Game
   const handlePlay = async (set: QuestionSet) => {
+    const setName = set.title || set.name || 'Bộ câu hỏi';
     try {
-      showNotice('info', `Đang chuẩn bị bộ câu hỏi "${set.title || set.name}"...`);
-      const questions = await getQuestionsForSet(set.id);
-      if (questions.length === 0) {
-        showNotice('error', 'Bộ câu hỏi này không có câu hỏi nào để chơi.');
+      showNotice('info', `Đang chuẩn bị bộ câu hỏi "${setName}"...`);
+      const { questions, resolvedSet } = await loadQuestionsForGame(set, teacher.uid);
+      if (!questions || questions.length === 0) {
+        showNotice('error', 'Bộ câu hỏi không có dữ liệu câu hỏi.');
         return;
       }
-      onPlaySet({ ...set, questions }, questions);
+      const finalSet: QuestionSet = resolvedSet || { ...set, questions, questionCount: questions.length };
+      onPlaySet(finalSet, questions);
       onClose();
-    } catch (err) {
-      console.error(err);
-      showNotice('error', 'Lỗi khi tải câu hỏi vào trò chơi.');
+    } catch (err: any) {
+      console.error('[PLAY] Lỗi khi xử lý nút CHƠI:', err);
+      if (err?.message === 'PERMISSION_DENIED' || err?.code === 'permission-denied') {
+        showNotice('error', 'Không có quyền đọc bộ câu hỏi này.');
+      } else if (err?.message === 'DOCUMENT_NOT_FOUND' || err?.code === 'not-found') {
+        showNotice('error', 'Không tìm thấy bộ câu hỏi.');
+      } else if (err?.message === 'QUESTIONS_EMPTY') {
+        showNotice('error', 'Bộ câu hỏi không có dữ liệu câu hỏi.');
+      } else if (err?.message === 'FIREBASE_NOT_INITIALIZED') {
+        showNotice('error', 'Firebase chưa được khởi tạo.');
+      } else {
+        showNotice('error', `Lỗi khi tải câu hỏi: ${err?.message || 'Không thể tải câu hỏi vào trò chơi.'}`);
+      }
     }
   };
 
@@ -943,6 +959,15 @@ export const TeacherBankModal: React.FC<TeacherBankModalProps> = ({
                         <span className="text-xs font-bold text-slate-300">
                           Câu hỏi {qIndex + 1}
                         </span>
+                        {q.type === 'MULTIPLE_CHOICE' ? (
+                          <span className="px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 text-[11px] font-extrabold flex items-center gap-1">
+                            <Check size={12} /> Đáp án đúng: {['A', 'B', 'C', 'D'][getCorrectOptionIndex(q)]}
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-400 border border-amber-500/30 text-[11px] font-bold">
+                            Đáp án: {String(q.correctAnswer ?? '')}
+                          </span>
+                        )}
                       </div>
 
                       <div className="flex items-center gap-1.5">
@@ -1012,55 +1037,74 @@ export const TeacherBankModal: React.FC<TeacherBankModalProps> = ({
                       />
                     </div>
 
-                    {/* 4 Options Grid */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      {['A', 'B', 'C', 'D'].map((letter, optIdx) => {
-                        const isCorrect = Number(q.correctAnswer) === optIdx;
-                        return (
-                          <div
-                            key={letter}
-                            className={`flex items-center gap-2 p-2 rounded-xl border transition ${
-                              isCorrect
-                                ? 'bg-emerald-950/40 border-emerald-500/80 text-white'
-                                : 'bg-slate-900/60 border-slate-800'
-                            }`}
-                          >
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const copy = [...editQuestions];
-                                copy[qIndex].correctAnswer = optIdx;
-                                setEditQuestions(copy);
-                              }}
-                              className={`w-6 h-6 rounded-lg text-xs font-black flex items-center justify-center shrink-0 transition ${
+                    {/* Options or Short Answer based on Type */}
+                    {q.type === 'SHORT_ANSWER' ? (
+                      <div className="p-3 bg-slate-900/80 border border-slate-700 rounded-xl space-y-1.5">
+                        <label className="text-[11px] font-bold text-amber-400 block">
+                          Đáp án chính xác (Học sinh nhập vào):
+                        </label>
+                        <input
+                          type="text"
+                          value={String(q.correctAnswer ?? '')}
+                          onChange={(e) => {
+                            const copy = [...editQuestions];
+                            copy[qIndex].correctAnswer = e.target.value;
+                            setEditQuestions(copy);
+                          }}
+                          placeholder="Nhập từ hoặc cụm từ đáp án chính xác..."
+                          className="w-full bg-slate-950 border border-slate-700 text-white px-3 py-1.5 rounded-lg text-xs font-semibold focus:outline-none focus:border-amber-500"
+                        />
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {['A', 'B', 'C', 'D'].map((letter, optIdx) => {
+                          const isCorrect = getCorrectOptionIndex(q) === optIdx;
+                          return (
+                            <div
+                              key={letter}
+                              className={`flex items-center gap-2 p-2 rounded-xl border transition ${
                                 isCorrect
-                                  ? 'bg-emerald-500 text-slate-950'
-                                  : 'bg-slate-800 text-slate-400 hover:bg-slate-700'
+                                  ? 'bg-emerald-950/40 border-emerald-500/80 text-white'
+                                  : 'bg-slate-900/60 border-slate-800'
                               }`}
-                              title={isCorrect ? 'Đáp án đúng' : 'Bấm để chọn làm đáp án đúng'}
                             >
-                              {letter}
-                            </button>
-                            <input
-                              type="text"
-                              value={q.options?.[optIdx] || ''}
-                              onChange={(e) => {
-                                const copy = [...editQuestions];
-                                const currentOpts = [...(copy[qIndex].options || ['', '', '', ''])];
-                                currentOpts[optIdx] = e.target.value;
-                                copy[qIndex].options = currentOpts;
-                                setEditQuestions(copy);
-                              }}
-                              placeholder={`Phương án ${letter}`}
-                              className="bg-transparent text-xs w-full text-white focus:outline-none font-medium"
-                            />
-                            {isCorrect && (
-                              <Check size={14} className="text-emerald-400 shrink-0" />
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const copy = [...editQuestions];
+                                  copy[qIndex].correctAnswer = letter;
+                                  setEditQuestions(copy);
+                                }}
+                                className={`w-6 h-6 rounded-lg text-xs font-black flex items-center justify-center shrink-0 transition ${
+                                  isCorrect
+                                    ? 'bg-emerald-500 text-slate-950 ring-2 ring-emerald-400'
+                                    : 'bg-slate-800 text-slate-400 hover:bg-slate-700'
+                                }`}
+                                title={isCorrect ? 'Đáp án đúng' : 'Bấm để chọn làm đáp án đúng'}
+                              >
+                                {letter}
+                              </button>
+                              <input
+                                type="text"
+                                value={q.options?.[optIdx] || ''}
+                                onChange={(e) => {
+                                  const copy = [...editQuestions];
+                                  const currentOpts = [...(copy[qIndex].options || ['', '', '', ''])];
+                                  currentOpts[optIdx] = e.target.value;
+                                  copy[qIndex].options = currentOpts;
+                                  setEditQuestions(copy);
+                                }}
+                                placeholder={`Phương án ${letter}`}
+                                className="bg-transparent text-xs w-full text-white focus:outline-none font-medium"
+                              />
+                              {isCorrect && (
+                                <Check size={14} className="text-emerald-400 shrink-0" />
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
 
                     {/* Explanation */}
                     <div>
@@ -1243,31 +1287,74 @@ export const TeacherBankModal: React.FC<TeacherBankModalProps> = ({
                       {/* Preview Sample Questions */}
                       <div className="space-y-2 pt-2">
                         <label className="text-xs font-black text-slate-300 block uppercase tracking-wider">
-                          Xem trước câu hỏi (Hiển thị mẫu 3 câu đầu):
+                          Xem trước câu hỏi ({parseResult.questions.length} câu nhận diện thành công):
                         </label>
-                        <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
-                          {parseResult.questions.slice(0, 3).map((q, idx) => (
-                            <div key={idx} className="p-3 bg-slate-900/90 rounded-xl border border-slate-800 text-xs space-y-1.5">
-                              <p className="font-bold text-white">
-                                Câu {idx + 1}: {q.question}
-                              </p>
-                              <div className="grid grid-cols-2 gap-1 text-[11px] text-slate-400">
-                                <span>A. {q.options?.[0]}</span>
-                                <span>B. {q.options?.[1]}</span>
-                                <span>C. {q.options?.[2]}</span>
-                                <span>D. {q.options?.[3]}</span>
+                        <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                          {parseResult.questions.map((q, idx) => {
+                            const correctIdx = getCorrectOptionIndex(q);
+                            return (
+                              <div key={idx} className="p-3 bg-slate-900/90 rounded-xl border border-slate-800 text-xs space-y-1.5">
+                                <div className="flex items-center justify-between">
+                                  <p className="font-bold text-white">
+                                    Câu {idx + 1}: {q.question}
+                                  </p>
+                                  <span className="text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-400 font-semibold">
+                                    {q.type === 'SHORT_ANSWER' ? 'Trả lời ngắn' : 'Trắc nghiệm'}
+                                  </span>
+                                </div>
+                                {q.type === 'MULTIPLE_CHOICE' && (
+                                  <div className="grid grid-cols-2 gap-1 text-[11px]">
+                                    {['A', 'B', 'C', 'D'].map((letter, oIdx) => (
+                                      <span
+                                        key={letter}
+                                        className={
+                                          correctIdx === oIdx
+                                            ? 'text-emerald-400 font-bold'
+                                            : 'text-slate-400'
+                                        }
+                                      >
+                                        {letter}. {q.options?.[oIdx] || ''}
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
+                                {q.type === 'SHORT_ANSWER' ? (
+                                  <p className="text-[11px] font-bold text-amber-400">
+                                    Đáp án: <span>{String(q.correctAnswer)}</span>
+                                    {q.explanation ? ` (Giải thích: ${q.explanation})` : ''}
+                                  </p>
+                                ) : (
+                                  <p className="text-[11px] font-bold text-emerald-400">
+                                    Đáp án đúng: <span>{['A', 'B', 'C', 'D'][correctIdx]} ({q.options?.[correctIdx] || ''})</span>
+                                    {q.explanation ? ` (Giải thích: ${q.explanation})` : ''}
+                                  </p>
+                                )}
                               </div>
-                              <p className="text-[11px] font-bold text-emerald-400">
-                                Đáp án đúng: {['A', 'B', 'C', 'D'][Number(q.correctAnswer)] || q.correctAnswer}
-                                {q.explanation ? ` (Giải thích: ${q.explanation})` : ''}
-                              </p>
-                            </div>
-                          ))}
+                            );
+                          })}
                         </div>
                       </div>
 
-                      {/* Save to Firestore Button */}
-                      <div className="pt-3 border-t border-slate-800 flex justify-end">
+                      {/* Save or Edit before Saving */}
+                      <div className="pt-3 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingSetId(null);
+                            setEditTitle(importTitle || 'Bộ câu hỏi từ Excel');
+                            setEditSubject(importSubject);
+                            setEditGrade(importGrade);
+                            setEditVisibility(importVisibility);
+                            setEditQuestions(parseResult.questions);
+                            setActiveTab('CREATE_SET');
+                            showNotice('info', 'Đã chuyển sang màn hình Sửa bộ câu hỏi để bạn kiểm tra từng câu trước khi lưu!');
+                          }}
+                          className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-black text-xs shadow-lg shadow-blue-600/30 flex items-center gap-2 transition cursor-pointer"
+                        >
+                          <Edit3 size={16} />
+                          <span>KIỂM TRA & SỬA BỘ CÂU HỎI</span>
+                        </button>
+
                         <button
                           onClick={handleSaveImportedSet}
                           disabled={isImporting}

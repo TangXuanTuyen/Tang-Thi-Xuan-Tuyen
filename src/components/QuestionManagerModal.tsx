@@ -33,7 +33,8 @@ import {
   parseExcelOrCSV, 
   downloadSampleExcel, 
   exportQuestionsToExcel, 
-  exportQuestionSetJSON 
+  exportQuestionSetJSON,
+  getCorrectOptionIndex
 } from '../utils/questionParser';
 
 interface QuestionManagerModalProps {
@@ -143,9 +144,9 @@ export const QuestionManagerModal: React.FC<QuestionManagerModalProps> = ({
     setFormText(q.question);
     setFormOptions(q.options && q.options.length === 4 ? [...q.options] : ['', '', '', '']);
     if (q.type === 'MULTIPLE_CHOICE') {
-      setFormCorrectIndex(Number(q.correctAnswer) || 0);
+      setFormCorrectIndex(getCorrectOptionIndex(q));
     } else {
-      setFormShortAnswer(String(q.correctAnswer));
+      setFormShortAnswer(String(q.correctAnswer ?? ''));
     }
     setFormExplanation(q.explanation || '');
     setFormPoints(q.points);
@@ -750,7 +751,7 @@ Giải thích: Đối lập với HOT (nóng) là COLD (lạnh).`;
                               <div
                                 key={oIdx}
                                 className={`text-xs px-2.5 py-1 rounded-lg border flex items-center gap-1.5 ${
-                                  Number(q.correctAnswer) === oIdx
+                                  getCorrectOptionIndex(q) === oIdx
                                     ? 'bg-emerald-950/80 text-emerald-300 border-emerald-500/60 font-bold'
                                     : 'bg-slate-900/60 text-slate-400 border-slate-800'
                                 }`}
@@ -1286,7 +1287,7 @@ Giải thích: Đối lập với HOT (nóng) là COLD (lạnh).`;
                               <div
                                 key={oIdx}
                                 className={`px-2 py-0.5 rounded border text-[11px] flex items-center gap-1 ${
-                                  Number(q.correctAnswer) === oIdx
+                                  getCorrectOptionIndex(q) === oIdx
                                     ? 'bg-emerald-950/80 text-emerald-300 border-emerald-500 font-bold'
                                     : 'bg-slate-900 text-slate-400 border-slate-800'
                                 }`}

@@ -13,7 +13,16 @@ import {
 import { DEFAULT_TEAMS, DEFAULT_QUESTIONS, DEFAULT_SETTINGS, DEFAULT_QUESTION_SETS } from './utils/seedData';
 import { soundFx, MUSIC_TRACKS } from './utils/soundEffects';
 import { ZoneDetectionResult } from './utils/motionDetector';
-import { subscribeToAuth, logoutTeacher } from './services/firebase';
+import { 
+  subscribeToAuth, 
+  logoutTeacher,
+  getMyQuestionSets,
+  getQuestionsForSet,
+  normalizeQuestion,
+  createQuestionSetInDb,
+  updateQuestionSetInDb,
+  deleteQuestionSetFromDb
+} from './services/firebase';
 
 import { Navbar } from './components/Navbar';
 import { CameraView } from './components/CameraView';
@@ -91,22 +100,28 @@ export default function App() {
     }
   });
 
-  // Save changes to LocalStorage
+  const [currentTeacher, setCurrentTeacher] = useState<TeacherUser | null>(null);
+
+  // Save changes to LocalStorage (only when not logged in; Firestore is the primary storage for teachers)
   useEffect(() => {
     localStorage.setItem(STORAGE_KEY_TEAMS, JSON.stringify(teams));
   }, [teams]);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY_QUESTION_SETS, JSON.stringify(questionSets));
-  }, [questionSets]);
+    if (!currentTeacher) {
+      localStorage.setItem(STORAGE_KEY_QUESTION_SETS, JSON.stringify(questionSets));
+    }
+  }, [questionSets, currentTeacher]);
 
   useEffect(() => {
     localStorage.setItem(STORAGE_KEY_ACTIVE_SET_ID, activeQuestionSetId);
   }, [activeQuestionSetId]);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY_QUESTIONS, JSON.stringify(questions));
-  }, [questions]);
+    if (!currentTeacher) {
+      localStorage.setItem(STORAGE_KEY_QUESTIONS, JSON.stringify(questions));
+    }
+  }, [questions, currentTeacher]);
 
   useEffect(() => {
     localStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(settings));
@@ -155,20 +170,63 @@ export default function App() {
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
 
   // 5. Teacher Platform & Student Play State
-  const [currentTeacher, setCurrentTeacher] = useState<TeacherUser | null>(null);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
   const [isTeacherBankOpen, setIsTeacherBankOpen] = useState<boolean>(false);
   const [isStudentPlayOpen, setIsStudentPlayOpen] = useState<boolean>(false);
   const [studentPlayCode, setStudentPlayCode] = useState<string>('');
   const [cloudNotification, setCloudNotification] = useState<string | null>(null);
 
+  // Helper to load or refresh teacher's question sets from Firestore
+  const loadTeacherQuestionSets = useCallback(async (teacher: TeacherUser) => {
+    try {
+      setCloudNotification(`Đang đồng bộ dữ liệu Thầy/Cô ${teacher.name} từ Firestore...`);
+      const userSets = await getMyQuestionSets(teacher.uid);
+
+      if (userSets.length > 0) {
+        setQuestionSets(userSets);
+        const targetSet = userSets.find((s) => s.id === activeQuestionSetId) || userSets[0];
+        setActiveQuestionSetId(targetSet.id);
+
+        // Fetch questions for target set
+        const loadedQuestions = await getQuestionsForSet(targetSet.id, targetSet.ownerId || teacher.uid);
+        if (loadedQuestions.length > 0) {
+          const normalized = loadedQuestions.map((q, idx) => normalizeQuestion(q, idx, targetSet.id));
+          targetSet.questions = normalized;
+          setQuestions(normalized);
+          setCurrentQuestionIndex(0);
+          setCurrentQuestion(normalized[0]);
+        }
+        setCloudNotification(`Đã nạp ${userSets.length} bộ câu hỏi của Thầy/Cô từ Firestore.`);
+      } else {
+        // Teacher has not created any question sets in Firestore yet
+        setQuestionSets([]);
+        setCloudNotification('Chào mừng Thầy/Cô! Thầy/Cô có thể tạo hoặc tải lên bộ câu hỏi đầu tiên.');
+      }
+    } catch (err) {
+      console.error('Error fetching teacher data from Firestore:', err);
+      setCloudNotification('Không thể tải bộ câu hỏi từ đám mây. Vui lòng kiểm tra kết nối.');
+    } finally {
+      setTimeout(() => setCloudNotification(null), 4000);
+    }
+  }, [activeQuestionSetId]);
+
   // Listen for Firebase Teacher Auth session
   useEffect(() => {
     const unsubscribe = subscribeToAuth((teacher) => {
       setCurrentTeacher(teacher);
+      if (teacher) {
+        loadTeacherQuestionSets(teacher);
+      } else {
+        // Teacher logged out: reset to default demo sets, isolate from previous teacher's data
+        setQuestionSets(DEFAULT_QUESTION_SETS);
+        setQuestions(DEFAULT_QUESTIONS);
+        setActiveQuestionSetId(DEFAULT_QUESTION_SETS[0]?.id || 'set-default-all');
+        setCurrentQuestionIndex(0);
+        setCurrentQuestion(DEFAULT_QUESTIONS[0]);
+      }
     });
     return () => unsubscribe();
-  }, []);
+  }, [loadTeacherQuestionSets]);
 
   // Check URL query parameters for student play code (?play=ABC123 or ?set=ABC123)
   useEffect(() => {
@@ -740,38 +798,122 @@ export default function App() {
   // Question Set Handlers
   const activeQuestionSet = questionSets.find((s) => s.id === activeQuestionSetId);
 
-  const handleSelectQuestionSet = (setId: string) => {
+  const handleSelectQuestionSet = async (setId: string) => {
     const targetSet = questionSets.find((s) => s.id === setId);
-    if (targetSet) {
-      setActiveQuestionSetId(setId);
-      setQuestions(targetSet.questions);
+    if (!targetSet) return;
+
+    setActiveQuestionSetId(setId);
+
+    if (targetSet.questions && targetSet.questions.length > 0) {
+      const normalized = targetSet.questions.map((q, idx) => normalizeQuestion(q, idx, targetSet.id));
+      targetSet.questions = normalized;
+      setQuestions(normalized);
       setCurrentQuestionIndex(0);
-      setCurrentQuestion(targetSet.questions[0] || DEFAULT_QUESTIONS[0]);
+      setCurrentQuestion(normalized[0] || DEFAULT_QUESTIONS[0]);
+    } else {
+      try {
+        setCloudNotification('Đang nạp câu hỏi...');
+        const loadedQuestions = await getQuestionsForSet(setId, targetSet.ownerId);
+        if (loadedQuestions.length > 0) {
+          const normalized = loadedQuestions.map((q, idx) => normalizeQuestion(q, idx, targetSet.id));
+          targetSet.questions = normalized;
+          setQuestions(normalized);
+          setCurrentQuestionIndex(0);
+          setCurrentQuestion(normalized[0]);
+        }
+      } catch (err) {
+        console.error('Error loading questions for set:', err);
+      } finally {
+        setCloudNotification(null);
+      }
     }
   };
 
-  const handleSaveCurrentAsSet = (name: string, description?: string, subject?: string) => {
-    const newId = `set-custom-${Date.now()}`;
-    const newSet: QuestionSet = {
-      id: newId,
-      name,
-      description,
-      subject: subject || 'Tổng Hợp',
-      createdAt: new Date().toISOString().slice(0, 10),
-      questions: [...questions],
-    };
-    setQuestionSets((prev) => [newSet, ...prev]);
-    setActiveQuestionSetId(newId);
+  const handleSaveCurrentAsSet = async (name: string, description?: string, subject?: string) => {
+    if (currentTeacher) {
+      try {
+        setCloudNotification('Đang lưu bộ câu hỏi lên Firestore...');
+        const newId = await createQuestionSetInDb(
+          currentTeacher,
+          {
+            title: name,
+            description: description || '',
+            subject: subject || 'Tổng Hợp',
+            visibility: 'private',
+          },
+          questions
+        );
+        const newSet: QuestionSet = {
+          id: newId,
+          name,
+          title: name,
+          description: description || '',
+          subject: subject || 'Tổng Hợp',
+          ownerId: currentTeacher.uid,
+          ownerName: currentTeacher.name,
+          visibility: 'private',
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+          questions: [...questions],
+          questionCount: questions.length,
+        };
+        setQuestionSets((prev) => [newSet, ...prev.filter((s) => s.id !== newId)]);
+        setActiveQuestionSetId(newId);
+        setCloudNotification(`Đã lưu thành công bộ câu hỏi "${name}" vào Firestore!`);
+      } catch (err) {
+        console.error('Error saving set to Firestore:', err);
+        setCloudNotification('Lỗi khi lưu bộ câu hỏi lên Firestore.');
+      } finally {
+        setTimeout(() => setCloudNotification(null), 4000);
+      }
+    } else {
+      const newId = `set-custom-${Date.now()}`;
+      const newSet: QuestionSet = {
+        id: newId,
+        name,
+        description,
+        subject: subject || 'Tổng Hợp',
+        createdAt: new Date().toISOString().slice(0, 10),
+        questions: [...questions],
+      };
+      setQuestionSets((prev) => [newSet, ...prev]);
+      setActiveQuestionSetId(newId);
+    }
   };
 
-  const handleUpdateQuestionSet = (updatedSet: QuestionSet) => {
+  const handleUpdateQuestionSet = async (updatedSet: QuestionSet) => {
     setQuestionSets((prev) => prev.map((s) => (s.id === updatedSet.id ? updatedSet : s)));
     if (updatedSet.id === activeQuestionSetId) {
       setQuestions(updatedSet.questions);
     }
+    if (currentTeacher && updatedSet.ownerId === currentTeacher.uid) {
+      try {
+        setCloudNotification('Đang cập nhật thay đổi lên Firestore...');
+        await updateQuestionSetInDb(
+          currentTeacher.uid,
+          updatedSet.id,
+          {
+            title: updatedSet.title || updatedSet.name,
+            description: updatedSet.description,
+            subject: updatedSet.subject,
+            grade: updatedSet.grade,
+            visibility: updatedSet.visibility,
+            shareCode: updatedSet.shareCode,
+          },
+          updatedSet.questions
+        );
+        setCloudNotification('Đã cập nhật bộ câu hỏi trên Firestore thành công.');
+      } catch (err) {
+        console.error('Error updating set in Firestore:', err);
+        setCloudNotification('Lỗi khi cập nhật bộ câu hỏi trên Firestore.');
+      } finally {
+        setTimeout(() => setCloudNotification(null), 4000);
+      }
+    }
   };
 
-  const handleDeleteQuestionSet = (setId: string) => {
+  const handleDeleteQuestionSet = async (setId: string) => {
+    const targetSet = questionSets.find((s) => s.id === setId);
     setQuestionSets((prev) => prev.filter((s) => s.id !== setId));
     if (activeQuestionSetId === setId) {
       const remaining = questionSets.filter((s) => s.id !== setId);
@@ -779,31 +921,78 @@ export default function App() {
         handleSelectQuestionSet(remaining[0].id);
       }
     }
+    if (currentTeacher && targetSet && targetSet.ownerId === currentTeacher.uid) {
+      try {
+        setCloudNotification('Đang xóa bộ câu hỏi trên Firestore...');
+        await deleteQuestionSetFromDb(setId);
+        setCloudNotification('Đã xóa bộ câu hỏi khỏi Firestore.');
+      } catch (err) {
+        console.error('Error deleting set from Firestore:', err);
+      } finally {
+        setTimeout(() => setCloudNotification(null), 4000);
+      }
+    }
   };
 
-  const handleCreateQuestionSet = (newSet: QuestionSet) => {
-    setQuestionSets((prev) => [newSet, ...prev]);
+  const handleCreateQuestionSet = async (newSet: QuestionSet) => {
+    if (currentTeacher) {
+      try {
+        setCloudNotification('Đang tạo bộ câu hỏi mới trên Firestore...');
+        const newId = await createQuestionSetInDb(
+          currentTeacher,
+          {
+            title: newSet.title || newSet.name,
+            description: newSet.description,
+            subject: newSet.subject,
+            grade: newSet.grade,
+            visibility: newSet.visibility || 'private',
+          },
+          newSet.questions
+        );
+        const savedSet: QuestionSet = {
+          ...newSet,
+          id: newId,
+          ownerId: currentTeacher.uid,
+          ownerName: currentTeacher.name,
+          visibility: newSet.visibility || 'private',
+        };
+        setQuestionSets((prev) => [savedSet, ...prev]);
+        setActiveQuestionSetId(newId);
+        setCloudNotification(`Đã tạo bộ câu hỏi "${savedSet.name}" trên Firestore.`);
+      } catch (err) {
+        console.error('Error creating set in Firestore:', err);
+      } finally {
+        setTimeout(() => setCloudNotification(null), 4000);
+      }
+    } else {
+      setQuestionSets((prev) => [newSet, ...prev]);
+    }
   };
 
   const handlePlaySetFromBank = (set: QuestionSet, newQuestions: Question[]) => {
     if (!newQuestions || newQuestions.length === 0) return;
-    setQuestions(newQuestions);
+    const setName = set.title || set.name || 'Bộ câu hỏi';
+    const normalizedQuestions = newQuestions.map((q, idx) => normalizeQuestion(q, idx, set.id));
+    
+    setQuestions(normalizedQuestions);
     setActiveQuestionSetId(set.id);
     setQuestionSets((prev) => {
       const exists = prev.some((s) => s.id === set.id);
       if (exists) {
-        return prev.map((s) => (s.id === set.id ? { ...set, questions: newQuestions } : s));
+        return prev.map((s) => (s.id === set.id ? { ...set, questions: normalizedQuestions, questionCount: normalizedQuestions.length } : s));
       }
-      return [{ ...set, questions: newQuestions }, ...prev];
+      return [{ ...set, questions: normalizedQuestions, questionCount: normalizedQuestions.length }, ...prev];
     });
+    
     setCurrentQuestionIndex(0);
-    setCurrentQuestion(newQuestions[0]);
+    setCurrentQuestion(normalizedQuestions[0]);
     setGameState('READY');
     setRound(1);
     setWinnerSlot(null);
     setHighlightedSlot(null);
     soundFx.stopMoveMusic();
-    setCloudNotification(`Đã nạp bộ câu hỏi "${set.title || set.name}" (${newQuestions.length} câu) vào trò chơi!`);
+    
+    setCloudNotification(`Đã nạp bộ câu hỏi: ${setName} (${normalizedQuestions.length} câu)`);
     setTimeout(() => setCloudNotification(null), 5000);
   };
 
@@ -1003,6 +1192,7 @@ export default function App() {
             setIsTeacherBankOpen(false);
           }}
           onPlaySet={handlePlaySetFromBank}
+          onSyncQuestionSets={() => loadTeacherQuestionSets(currentTeacher)}
         />
       )}
 
