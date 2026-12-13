@@ -1,0 +1,629 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Christmas Run – Đường đua Giáng sinh</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;background:#0b0824;color:#fff;font-family:"Trebuchet MS","Segoe UI",system-ui,sans-serif;overflow:hidden}
+body{display:flex;align-items:center;justify-content:center}
+#stage{position:relative;width:min(100vw,177.78vh);aspect-ratio:16/9;background:#120c33;overflow:hidden;touch-action:none;user-select:none}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.ov{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:rgba(8,6,32,.82);backdrop-filter:blur(3px);z-index:5;overflow:auto;padding:2%}
+.ov.show{display:flex}
+.card{background:linear-gradient(160deg,#1d1650,#3a1a5e);border:3px solid #ffd166;border-radius:22px;padding:22px 26px;width:min(94%,820px);box-shadow:0 10px 50px #000a;text-align:center}
+.card h1{font-size:clamp(24px,4.2vw,44px);color:#ffd166;text-shadow:0 3px 0 #b3261e;margin-bottom:4px}
+.card p.sub{opacity:.85;margin-bottom:12px;font-size:clamp(12px,1.5vw,16px)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;text-align:left}
+@media(max-width:700px){.grid{grid-template-columns:1fr}}
+label{display:block;font-size:13px;color:#ffd166;margin:4px 0 3px;font-weight:700}
+textarea,select{width:100%;background:#0f0b2e;color:#fff;border:2px solid #5a4aa8;border-radius:10px;padding:8px;font:inherit;font-size:13px}
+textarea{resize:vertical;min-height:130px}
+.row{display:flex;gap:10px;margin-top:6px}
+.row>div{flex:1}
+.chk{display:flex;align-items:center;gap:8px;font-size:13px;margin-top:8px}
+.chk input{width:18px;height:18px}
+button.big{margin-top:14px;background:linear-gradient(#ff5a4d,#c4271d);color:#fff;border:0;border-bottom:5px solid #7d1510;border-radius:16px;padding:12px 34px;font:inherit;font-size:clamp(16px,2.2vw,24px);font-weight:800;cursor:pointer}
+button.big:active{transform:translateY(3px);border-bottom-width:2px}
+button.alt{background:linear-gradient(#35a7e8,#1b6fb3);border-bottom-color:#0d4170;margin-left:8px}
+#ctl{position:absolute;left:0;right:0;bottom:2.2%;display:flex;justify-content:center;gap:44%;z-index:3;pointer-events:none}
+#ctl button{pointer-events:auto;width:8.5%;aspect-ratio:1.5;background:#c4271d;border:3px solid #ffd166;border-radius:14px;color:#fff;font-size:clamp(18px,3.2vw,40px);box-shadow:0 5px 0 #7d1510;cursor:pointer;opacity:.9}
+#tools{position:absolute;right:1%;bottom:1.5%;display:flex;gap:6px;z-index:4}
+#tools button{background:#0008;color:#fff;border:2px solid #ffffff55;border-radius:10px;width:38px;height:38px;font-size:18px;cursor:pointer}
+table{width:100%;border-collapse:collapse;margin-top:8px;font-size:clamp(14px,2vw,20px)}
+td{padding:6px 10px;border-bottom:1px solid #ffffff22;text-align:left}
+td:last-child{text-align:right;color:#ffd166;font-weight:800}
+tr.first td{color:#ffd166;font-size:1.2em}
+#readyName{font-size:clamp(28px,5vw,56px);color:#fff;margin:8px 0}
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="cv" width="1280" height="720"></canvas>
+  <video id="cam" autoplay playsinline muted style="display:none"></video>
+  <div id="ctl"><button id="bL" aria-label="Trái">◀</button><button id="bR" aria-label="Phải">▶</button></div>
+  <div id="tools"><button id="bSnd" title="Âm thanh">🔊</button><button id="bPause" title="Tạm dừng (P)">⏸</button><button id="bFs" title="Toàn màn hình">⛶</button></div>
+
+  <div class="ov show" id="menu"><div class="card">
+    <h1>🎄 Christmas Run 🎅</h1>
+    <p class="sub">Điều khiển ông già Noel chạy vào bức tường chứa đáp án đúng! Dùng phím ◀ ▶ (hoặc 1-2-3), nút trên màn hình hoặc vuốt trái/phải.</p>
+    <div class="grid">
+      <div>
+        <label>👥 Người chơi (mỗi dòng một tên)</label>
+        <textarea id="names"></textarea>
+        <div class="row">
+          <div><label>Số câu / lượt</label><select id="nq"><option>5</option><option>8</option><option selected>10</option><option>15</option><option>20</option></select></div>
+          <div><label>Tốc độ</label><select id="spd"><option value="0.8">Chậm</option><option value="1" selected>Vừa</option><option value="1.25">Nhanh</option></select></div>
+        </div>
+        <div class="chk"><input type="checkbox" id="useCam"><span>📷 Hiện camera (ảnh người chơi)</span></div>
+        <div class="chk"><input type="checkbox" id="useMusic" checked><span>🎵 Nhạc Jingle Bells</span></div>
+      </div>
+      <div>
+        <label>📝 Câu hỏi: <i>Câu hỏi | Đáp án đúng | Sai 1 | Sai 2</i></label>
+        <textarea id="qtext" style="min-height:215px"></textarea>
+      </div>
+    </div>
+    <button class="big" id="bStart">▶ Bắt đầu</button>
+    <button class="big alt" id="bReset">↺ Câu hỏi mẫu</button>
+  </div></div>
+
+  <div class="ov" id="ready"><div class="card">
+    <h1>Đến lượt</h1>
+    <div id="readyName">…</div>
+    <p class="sub" id="readyInfo"></p>
+    <button class="big" id="bGo">🎅 Chạy thôi!</button>
+  </div></div>
+
+  <div class="ov" id="end"><div class="card">
+    <h1>🏆 Kết quả 🏆</h1>
+    <p class="sub" id="winner"></p>
+    <table id="rank"></table>
+    <button class="big" id="bAgain">↻ Chơi lại</button>
+    <button class="big alt" id="bMenu">⚙ Cài đặt</button>
+  </div></div>
+</div>
+
+<script>
+'use strict';
+/* ================= Dữ liệu mặc định ================= */
+const DEFAULT_Q = `# Câu hỏi | Đáp án đúng | Sai 1 | Sai 2   (emoji đầu câu sẽ thành biểu tượng)
+🎅 Who brings presents on Christmas Eve? | Santa Claus | Easter Bunny | Tooth Fairy
+🦌 What pulls Santa's sleigh? | Reindeer | Horses | Dogs
+🎁 Spell the word: p r _ s _ n t | present | presant | pressent
+⛄ Spell the word: s n _ w m _ n | snowman | snoman | snowmon
+🎄 Spell the word: C h r _ s t m _ s | Christmas | Chrismas | Christmass
+🔔 Jingle ___ ! | bells | balls | belts
+🧦 Santa puts gifts in the ___ . | stocking | bucket | window
+✨ Order the words: Christmas / Merry / ! | Merry Christmas! | Christmas Merry! | Merry! Christmas
+🎁 Order the words: is / This / my / gift | This is my gift. | My is this gift. | Is this gift my.
+🎅 Order the words: Santa / has / a / big / bag | Santa has a big bag. | Santa a has big bag. | Has Santa a big bag.
+🎄 Order the words: like / I / Christmas / trees | I like Christmas trees. | Like I Christmas trees. | I Christmas like trees.
+🎁 Whose gift is this? – It belongs to Mai. It's ___ . | Mai's | Mais | Mai is
+🧭 Santa Claus lives at the ___ Pole. | North | South | East
+🎩 What color is Santa's hat? | Red | Blue | Green
+🦌 How many reindeer? 🦌🦌🦌🦌 | four | five | three
+🎁 Santa has 3 gifts. He gets 4 more. How many gifts now? | 7 | 6 | 8
+🎄 What do we decorate at Christmas? | Christmas tree | Birthday cake | Kite
+🇻🇳 "Merry Christmas" nghĩa là gì? | Giáng sinh vui vẻ | Chúc mừng năm mới | Sinh nhật vui vẻ
+❄️ "Snowflake" nghĩa là gì? | Bông tuyết | Người tuyết | Quả chuông
+📅 Lễ Giáng sinh diễn ra vào ngày nào? | 25 tháng 12 | 1 tháng 1 | 14 tháng 2
+🏠 Ông già Noel vào nhà bằng đường nào? | Ống khói (chimney) | Cửa sổ | Cổng trường
+🦌 Spell the word: r e _ n d _ e r | reindeer | raindeer | reindear
+🍬 Spell the word: c a n d y  c _ n e | candy cane | cany cane | candy cain
+❄️ Which is a winter word? | snow | sand | sun
+🥶 Opposite of "hot" is ___ . | cold | warm | big
+🧔 Santa's beard is ___ . | white | black | pink
+🍪 A gingerbread man is made of ___ . | cookie | stone | paper
+🙏 What do you say when you get a gift? | Thank you! | Sorry! | Goodbye!
+🎶 Complete: We wish you a merry ___ . | Christmas | Monday | birthday`;
+const DEFAULT_NAMES = 'Bạn 1\nBạn 2\nBạn 3';
+
+/* ================= Tiện ích ================= */
+const $ = id => document.getElementById(id);
+const rnd = (a,b)=>a+Math.random()*(b-a);
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const shuffle = a => { a=a.slice(); for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];} return a; };
+const FONT = '"Trebuchet MS","Segoe UI",system-ui,sans-serif';
+
+function parseQuestions(txt){
+  const out=[];
+  for(const raw of txt.split('\n')){
+    const line=raw.trim(); if(!line||line.startsWith('#')) continue;
+    const p=line.split('|').map(s=>s.trim()).filter(Boolean);
+    if(p.length<4) continue;
+    let q=p[0], icon='🎁';
+    const m=q.match(/^(\p{Extended_Pictographic}(?:️|‍\p{Extended_Pictographic})*)\s*/u);
+    if(m){icon=m[1]; q=q.slice(m[0].length);}
+    const ans=[...new Set(p.slice(1,4))];
+    if(ans.length<3) continue;
+    out.push({q,icon,ans});
+  }
+  return out;
+}
+
+/* ================= Âm thanh ================= */
+let AC=null, muted=false, musicOn=true, musicTimer=null;
+function ac(){ if(!AC){ try{AC=new (window.AudioContext||window.webkitAudioContext)();}catch(e){} } if(AC&&AC.state==='suspended')AC.resume(); return AC; }
+function tone(f,d,type='sine',vol=.15,when=0){
+  const c=ac(); if(!c||muted) return;
+  const t=c.currentTime+when, o=c.createOscillator(), g=c.createGain();
+  o.type=type; o.frequency.setValueAtTime(f,t);
+  g.gain.setValueAtTime(0.0001,t); g.gain.exponentialRampToValueAtTime(vol,t+.01); g.gain.exponentialRampToValueAtTime(0.0001,t+d);
+  o.connect(g); g.connect(c.destination); o.start(t); o.stop(t+d+.02);
+}
+const sfx={
+  coin(){tone(988,.08,'square',.07);tone(1319,.14,'square',.07,.07);},
+  ok(){[523,659,784,1047].forEach((f,i)=>tone(f,.22,'triangle',.16,i*.09));},
+  bad(){tone(196,.25,'sawtooth',.12);tone(147,.35,'sawtooth',.12,.15);},
+  move(){tone(440,.05,'triangle',.05);},
+  go(){tone(660,.12,'square',.08);tone(990,.25,'square',.08,.12);}
+};
+const JB=[[329.63,1],[329.63,1],[329.63,2],[329.63,1],[329.63,1],[329.63,2],[329.63,1],[392,1],[261.63,1.5],[293.66,.5],[329.63,4],
+          [349.23,1],[349.23,1],[349.23,1.5],[349.23,.5],[349.23,1],[329.63,1],[329.63,1],[329.63,.5],[329.63,.5],[329.63,1],[293.66,1],[293.66,1],[329.63,1],[293.66,2],[392,2]];
+function startMusic(){
+  stopMusic(); if(!musicOn) return;
+  let i=0; const beat=.26;
+  const next=()=>{
+    if(muted||!musicOn||!ac()){ musicTimer=setTimeout(next,400); return; }
+    const [f,b]=JB[i%JB.length]; tone(f,b*beat*.9,'triangle',.05); tone(f*2,b*beat*.5,'sine',.015);
+    i++; musicTimer=setTimeout(next,b*beat*1000+(i%JB.length===0?600:0));
+  }; next();
+}
+function stopMusic(){ clearTimeout(musicTimer); musicTimer=null; }
+
+/* ================= Cấu hình canvas / thế giới ================= */
+const W=1280,H=720, CX=560, HY=250, GY=615, FOC=320, LW=215, ZF=2300, GATE_W=0.94;
+const cv=$('cv'), ctx=cv.getContext('2d');
+const proj=z=>FOC/(FOC+z), sy=s=>HY+(GY-HY)*s, lx=(lane,s)=>CX+lane*LW*s;
+const LANE_COL=['#d9453d','#ee9b1f','#2f86d9'], LANE_DK=['#8f1f1a','#a8650a','#1a528f'];
+
+const THEMES=[
+ {name:'Làng tuyết',sky:['#150d3d','#5a3a9c','#c87bd1'],ground:'#dfe9ff',road:['#c5d3f7','#b6c6ee'],edge:'#ffd34d',hills:'#3b2a7a',stars:true,aurora:true,objs:['house','tree','tree','house','cane']},
+ {name:'Biển băng',sky:['#06356e','#1f87d6','#9be3ff'],ground:'#1f86cf',road:['#d6f2ff','#bfe6fb'],edge:'#ffffff',hills:'#6bb7e8',stars:false,aurora:false,objs:['berg','tree','berg','cane']},
+ {name:'Xứ kẹo ngọt',sky:['#55124f','#c43d8e','#ffc0dc'],ground:'#ffe4f1',road:['#ffd3ea','#ffbfe0'],edge:'#fff27a',hills:'#e86bb0',stars:false,aurora:false,objs:['pop','cane','pop','tree','house']},
+ {name:'Rừng cực quang',sky:['#021824','#0a5c58','#35d1a0'],ground:'#d6f3ea',road:['#b9e8dc','#a5dccf'],edge:'#ffe27a',hills:'#0b3b45',stars:true,aurora:true,objs:['tree','tree','house','tree','cane']}
+];
+const STARS=Array.from({length:80},()=>({x:rnd(0,W),y:rnd(0,HY-20),r:rnd(.6,2),p:rnd(0,6.28)}));
+const HOUSE_COL=['#b5392f','#8c4a2f','#2d6a8f','#6b8e3a','#a14a8a'];
+
+/* ================= Trạng thái ================= */
+let cfg={names:DEFAULT_NAMES,nq:10,spd:1,cam:false,music:true,q:DEFAULT_Q};
+try{ Object.assign(cfg, JSON.parse(localStorage.getItem('xmasrun')||'{}')); }catch(e){}
+let bank=[], players=[], pi=0, state='menu';
+let run=null, scenery=[], coins=[], gate=null, parts=[], texts=[], flakes=[], toast=null;
+let dist=0, shake=0, fade=0, paused=false, tAnim=0, themeIdx=0, camOn=false, last=0;
+const lane={target:0,pos:0};
+
+function startGame(){
+  cfg.names=$('names').value; cfg.nq=+$('nq').value; cfg.spd=+$('spd').value; cfg.cam=$('useCam').checked; cfg.music=$('useMusic').checked; cfg.q=$('qtext').value;
+  bank=parseQuestions(cfg.q);
+  if(bank.length<3){ alert('Cần ít nhất 3 câu hỏi hợp lệ (mỗi dòng: Câu hỏi | Đúng | Sai 1 | Sai 2).'); return; }
+  const names=cfg.names.split('\n').map(s=>s.trim()).filter(Boolean).slice(0,24);
+  if(!names.length) names.push('Người chơi');
+  try{localStorage.setItem('xmasrun',JSON.stringify(cfg));}catch(e){}
+  players=names.map(n=>({name:n,score:0,correct:0,coins:0}));
+  pi=0; musicOn=cfg.music; ac(); startMusic();
+  if(cfg.cam) startCam();
+  $('menu').classList.remove('show'); $('end').classList.remove('show');
+  showReady();
+}
+function showReady(){
+  state='ready';
+  $('readyName').textContent='🎅 '+players[pi].name;
+  $('readyInfo').textContent=`Lượt ${pi+1}/${players.length} • ${cfg.nq} câu hỏi`;
+  $('ready').classList.add('show');
+}
+function startRun(){
+  $('ready').classList.remove('show'); ac();
+  let qs=[]; while(qs.length<cfg.nq) qs=qs.concat(shuffle(bank));
+  qs=qs.slice(0,cfg.nq);
+  run={qs,qi:0,streak:0,coins:0,correct:0,score:0,wait:0,done:false,doneT:0,speed:380*cfg.spd};
+  dist=0; lane.target=0; lane.pos=0; coins=[]; gate=null; parts=[]; texts=[]; toast=null;
+  scenery=[]; for(let z=0;z<ZF+400;z+=150) addScenery(z);
+  themeIdx=(pi)%THEMES.length; state='play'; paused=false;
+  sfx.go(); toastShow('GO!','#ffd166',1);
+  spawnGate();
+}
+function addScenery(z){
+  const th=THEMES[themeIdx];
+  scenery.push({z,side:Math.random()<.5?-1:1,off:rnd(0,150),type:th.objs[Math.floor(Math.random()*th.objs.length)],seed:Math.floor(Math.random()*99),sc:rnd(.85,1.25)});
+}
+function spawnGate(){
+  const q=run.qs[run.qi];
+  themeIdx=(pi+Math.floor(run.qi/3))%THEMES.length;
+  const correct=q.ans[0];
+  const opts=shuffle(q.ans.map(t=>({t,ok:t===correct})));
+  gate={z:ZF,q,opts,resolved:false,chosen:-1,timer:0};
+  // xu xen kẽ
+  for(let z=450;z<ZF-380;z+=rnd(520,760)){
+    const l=Math.floor(rnd(-1,2));
+    for(let k=0;k<3;k++) coins.push({z:z+k*95,lane:l,got:false,gift:k===1&&Math.random()<.2});
+  }
+  run.speed=(380+Math.min(run.qi,10)*14)*cfg.spd;
+}
+function resolveGate(){
+  gate.resolved=true; gate.chosen=lane.target+1;
+  const ok=gate.opts[gate.chosen].ok, P=players[pi];
+  const x=lx(lane.pos,1), y=GY-60;
+  if(ok){
+    const gain=100+Math.min(run.streak,5)*20; run.streak++; run.correct++; P.correct++;
+    run.score+=gain; P.score+=gain; sfx.ok();
+    toastShow(`✔ Chính xác! +${gain}`,'#7dff9b',1.7); confetti(x,y,70); shake=.15;
+  } else {
+    run.streak=0; sfx.bad();
+    const right=gate.opts.find(o=>o.ok).t;
+    toastShow('✘ Đáp án: '+right,'#ff8a80',2.2); shake=.5; burst(x,y,'#fff',25);
+  }
+  burstBricks(lane.target, LANE_COL[gate.chosen]);
+  gate.timer=ok?1.4:2.4;
+}
+function finishRun(){
+  run.done=true; run.doneT=1.6;
+}
+function endRun(){
+  if(pi+1<players.length){ pi++; showReady(); }
+  else showEnd();
+}
+function showEnd(){
+  state='end';
+  const sorted=players.slice().sort((a,b)=>b.score-a.score);
+  $('winner').textContent=`🎉 Chúc mừng ${sorted[0].name} – ${sorted[0].score} điểm! Merry Christmas! 🎄`;
+  $('rank').innerHTML=sorted.map((p,i)=>`<tr class="${i?'':'first'}"><td>${['🥇','🥈','🥉'][i]||i+1+'.'}</td><td>${esc(p.name)}</td><td>${p.correct}/${cfg.nq} đúng · 🪙${p.coins}</td><td>${p.score}</td></tr>`).join('');
+  $('end').classList.add('show');
+  for(let i=0;i<6;i++) setTimeout(()=>confetti(rnd(200,1000),rnd(150,350),60),i*250);
+}
+const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+/* ================= Điều khiển ================= */
+function move(d){
+  if(state!=='play'||paused) return;
+  const n=clamp(lane.target+d,-1,1); if(n!==lane.target){ lane.target=n; sfx.move(); }
+}
+document.addEventListener('keydown',e=>{
+  const k=e.key;
+  if(k==='ArrowLeft'||k==='a'||k==='A') move(-1);
+  else if(k==='ArrowRight'||k==='d'||k==='D') move(1);
+  else if(k==='1') {lane.target=-1;} else if(k==='2'){lane.target=0;} else if(k==='3'){lane.target=1;}
+  else if(k==='p'||k==='P'||k==='Escape') togglePause();
+  if(['1','2','3'].includes(k)&&state==='play'&&!paused) sfx.move();
+  if(k==='Enter'&&state==='ready') startRun();
+  if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown',' '].includes(k)&&state==='play') e.preventDefault();
+});
+$('bL').onclick=()=>move(-1); $('bR').onclick=()=>move(1);
+let sx0=null;
+$('stage').addEventListener('pointerdown',e=>{ if(e.target.tagName==='CANVAS') sx0=e.clientX; });
+window.addEventListener('pointerup',e=>{ if(sx0!==null){ const d=e.clientX-sx0; if(Math.abs(d)>40) move(d>0?1:-1); sx0=null; } });
+function togglePause(){ if(state==='play'){ paused=!paused; $('bPause').textContent=paused?'▶':'⏸'; } }
+$('bPause').onclick=togglePause;
+$('bSnd').onclick=()=>{ muted=!muted; $('bSnd').textContent=muted?'🔇':'🔊'; };
+$('bFs').onclick=()=>{ const s=$('stage'); if(document.fullscreenElement) document.exitFullscreen(); else (s.requestFullscreen||s.webkitRequestFullscreen||(()=>{})).call(s); };
+$('bStart').onclick=startGame; $('bGo').onclick=startRun;
+$('bAgain').onclick=()=>{ $('end').classList.remove('show'); startGame(); };
+$('bMenu').onclick=()=>{ $('end').classList.remove('show'); $('menu').classList.add('show'); state='menu'; };
+$('bReset').onclick=()=>{ $('qtext').value=DEFAULT_Q; };
+function startCam(){
+  if(camOn||!navigator.mediaDevices) return;
+  navigator.mediaDevices.getUserMedia({video:{facingMode:'user'},audio:false}).then(s=>{ $('cam').srcObject=s; $('cam').play().catch(()=>{}); camOn=true; }).catch(()=>{});
+}
+
+/* ================= Hiệu ứng ================= */
+function toastShow(text,color,dur){ toast={text,color,t:0,dur}; }
+function confetti(x,y,n){
+  const cols=['#ff5a4d','#ffd166','#4ade80','#38bdf8','#f472b6','#fff'];
+  for(let i=0;i<n;i++) parts.push({k:'conf',x,y,vx:rnd(-380,380),vy:rnd(-620,-120),life:rnd(1.2,2.2),c:cols[i%cols.length],r:rnd(0,6),vr:rnd(-9,9),s:rnd(6,11)});
+}
+function burst(x,y,c,n){ for(let i=0;i<n;i++) parts.push({k:'dot',x,y,vx:rnd(-260,260),vy:rnd(-300,60),life:rnd(.4,.9),c,s:rnd(3,7)}); }
+function burstBricks(laneIdx,c){
+  const s=proj(Math.max(gate.z,0)), x=lx(laneIdx,s), y=sy(s)-80*s;
+  for(let i=0;i<26;i++) parts.push({k:'brick',x:x+rnd(-60,60)*s,y:y+rnd(-60,60)*s,vx:rnd(-300,300),vy:rnd(-450,-50),life:rnd(.8,1.4),c,r:rnd(0,6),vr:rnd(-8,8),s:rnd(8,18)});
+}
+for(let i=0;i<110;i++) flakes.push({x:rnd(0,W),y:rnd(0,H),r:rnd(1.2,3.6),v:rnd(30,90),p:rnd(0,6)});
+
+/* ================= Cập nhật ================= */
+function update(dt){
+  tAnim+=dt;
+  if(toast){ toast.t+=dt; if(toast.t>toast.dur) toast=null; }
+  shake=Math.max(0,shake-dt); fade=Math.max(0,fade-dt);
+  for(const p of parts){ p.life-=dt; p.x+=p.vx*dt; p.y+=p.vy*dt; p.vy+=(p.k==='dot'?200:900)*dt; if(p.r!==undefined) p.r+=p.vr*dt; }
+  parts=parts.filter(p=>p.life>0);
+  for(const t of texts){ t.life-=dt; t.y-=50*dt; } texts=texts.filter(t=>t.life>0);
+  for(const f of flakes){ f.y+=f.v*dt; f.x+=Math.sin(tAnim+f.p)*20*dt; if(f.y>H){f.y=-5;f.x=rnd(0,W);} }
+  if(state!=='play'||paused||!run) return;
+
+  lane.pos+=(lane.target-lane.pos)*Math.min(1,dt*12);
+  const v=run.speed, dd=v*dt; dist+=dd;
+  for(const s of scenery) s.z-=dd;
+  scenery=scenery.filter(s=>s.z>-FOC+40);
+  const far=scenery.reduce((m,s)=>Math.max(m,s.z),0);
+  if(far<ZF+300) addScenery(far+150);
+
+  for(const c of coins){
+    c.z-=dd;
+    if(!c.got&&c.z<=15&&c.z>-80&&Math.abs(lane.pos-c.lane)<.55){
+      c.got=true; const pts=c.gift?20:5; run.coins++; players[pi].coins++; run.score+=pts; players[pi].score+=pts; sfx.coin();
+      texts.push({x:lx(lane.pos,1),y:GY-140,text:'+'+pts,life:.8,c:'#ffd166'}); burst(lx(lane.pos,1),GY-70,'#ffd166',8);
+    }
+  }
+  coins=coins.filter(c=>c.z>-FOC+60&&!c.got);
+  if(gate){
+    gate.z-=dd;
+    if(!gate.resolved&&gate.z<=15) resolveGate();
+    else if(gate.resolved){
+      gate.timer-=dt;
+      if(gate.timer<=0&&!run.done){
+        if(run.qi+1<run.qs.length){ run.qi++; const old=themeIdx; spawnGate(); if(old!==themeIdx) fade=.7; }
+        else finishRun();
+      }
+    }
+  }
+  if(run.done){ run.doneT-=dt; if(run.doneT<=0){ run=null; endRun(); } }
+}
+
+/* ================= Vẽ ================= */
+function rr(x,y,w,h,r){ ctx.beginPath(); ctx.roundRect(x,y,w,h,Math.max(0,r)); }
+function text(t,x,y,size,color='#fff',align='center',weight='800'){
+  ctx.font=`${weight} ${size}px ${FONT}`; ctx.textAlign=align; ctx.textBaseline='middle'; ctx.fillStyle=color; ctx.fillText(t,x,y);
+}
+function fit(t,maxW,size,minSize=8,weight='800'){
+  let s=size; ctx.font=`${weight} ${s}px ${FONT}`;
+  while(s>minSize&&ctx.measureText(t).width>maxW){ s-=1; ctx.font=`${weight} ${s}px ${FONT}`; }
+  return s;
+}
+function wrap(t,maxW){
+  const words=t.split(' '), lines=[]; let cur='';
+  for(const w of words){ const n=cur?cur+' '+w:w; if(ctx.measureText(n).width>maxW&&cur){lines.push(cur);cur=w;}else cur=n; }
+  if(cur) lines.push(cur); return lines;
+}
+
+function drawSky(th){
+  const g=ctx.createLinearGradient(0,0,0,HY+10); g.addColorStop(0,th.sky[0]); g.addColorStop(.6,th.sky[1]); g.addColorStop(1,th.sky[2]);
+  ctx.fillStyle=g; ctx.fillRect(0,0,W,HY+40);
+  if(th.stars) for(const s of STARS){ ctx.globalAlpha=.5+.5*Math.sin(tAnim*2+s.p); ctx.fillStyle='#fff'; ctx.beginPath(); ctx.arc(s.x,s.y,s.r,0,6.3); ctx.fill(); }
+  ctx.globalAlpha=1;
+  if(th.aurora){
+    for(let k=0;k<3;k++){
+      ctx.strokeStyle=['rgba(80,255,170,.16)','rgba(120,160,255,.14)','rgba(255,120,220,.12)'][k]; ctx.lineWidth=46;
+      ctx.beginPath(); for(let x=-20;x<=W+20;x+=40){ const y=70+k*34+Math.sin(x*.006+tAnim*.6+k*2)*28; x===-20?ctx.moveTo(x,y):ctx.lineTo(x,y); } ctx.stroke();
+    }
+  }
+  // trăng
+  ctx.fillStyle='rgba(255,250,220,.9)'; ctx.beginPath(); ctx.arc(1040,70,28,0,6.3); ctx.fill();
+  // đồi xa
+  ctx.fillStyle=th.hills; ctx.beginPath(); ctx.moveTo(0,HY);
+  for(let x=0;x<=W;x+=20) ctx.lineTo(x,HY-26-Math.sin(x*.011+1)*16-Math.sin(x*.027)*8); ctx.lineTo(W,HY); ctx.fill();
+}
+function roadPoly(z0,z1,color){
+  const s0=proj(z0), s1=proj(z1), y0=sy(s0), y1=sy(s1), h0=LW*1.5*s0, h1=LW*1.5*s1;
+  ctx.fillStyle=color; ctx.beginPath(); ctx.moveTo(CX-h0,y0); ctx.lineTo(CX+h0,y0); ctx.lineTo(CX+h1,y1); ctx.lineTo(CX-h1,y1); ctx.closePath(); ctx.fill();
+}
+function strip(z0,z1,laneX,wd,color){
+  const s0=proj(z0), s1=proj(z1), y0=sy(s0), y1=sy(s1), a=CX+laneX*LW*s0, b=CX+laneX*LW*s1;
+  ctx.fillStyle=color; ctx.beginPath(); ctx.moveTo(a-wd*s0,y0); ctx.lineTo(a+wd*s0,y0); ctx.lineTo(b+wd*s1,y1); ctx.lineTo(b-wd*s1,y1); ctx.closePath(); ctx.fill();
+}
+function drawGround(th){
+  ctx.fillStyle=th.ground; ctx.fillRect(0,HY,W,H-HY);
+  // vệt sáng nền
+  const g=ctx.createLinearGradient(0,HY,0,HY+60); g.addColorStop(0,'rgba(255,255,255,.55)'); g.addColorStop(1,'rgba(255,255,255,0)'); ctx.fillStyle=g; ctx.fillRect(0,HY,W,60);
+  const BL=260, off=dist%BL, k=Math.floor(dist/BL);
+  for(let i=0;i<14;i++){
+    const z0=i*BL-off, z1=z0+BL, par=((k+i)%2+2)%2;
+    roadPoly(z0,i===13?1e5:z1,th.road[par]);
+    strip(z0,z1,-1.5,6,th.edge); strip(z0,z1,1.5,6,th.edge);
+    if(par===0){ strip(z0+30,z1-30,-.5,2.5,'rgba(255,255,255,.75)'); strip(z0+30,z1-30,.5,2.5,'rgba(255,255,255,.75)'); }
+  }
+  strip(BL*13-off,1e5,-1.5,6,th.edge); strip(BL*13-off,1e5,1.5,6,th.edge);
+}
+
+/* --- vật thể phong cảnh --- */
+function drawObj(o){
+  const s=proj(o.z); if(s<=.02) return;
+  const x=CX+o.side*(LW*1.5+100+o.off)*s, y=sy(s), k=s*o.sc;
+  ctx.save(); ctx.translate(x,y); ctx.scale(k,k);
+  if(o.type==='house'){
+    const c=HOUSE_COL[o.seed%HOUSE_COL.length];
+    ctx.fillStyle='rgba(0,0,0,.18)'; ctx.beginPath(); ctx.ellipse(0,0,100,14,0,0,6.3); ctx.fill();
+    ctx.fillStyle=c; ctx.fillRect(-75,-120,150,120);
+    ctx.fillStyle='rgba(0,0,0,.18)'; for(let i=1;i<6;i++) ctx.fillRect(-75,-120+i*20,150,2);
+    ctx.fillStyle='#4b2a1f'; ctx.beginPath(); ctx.moveTo(-92,-118); ctx.lineTo(0,-205); ctx.lineTo(92,-118); ctx.closePath(); ctx.fill();
+    ctx.fillStyle='#fff'; ctx.beginPath(); ctx.moveTo(-96,-116); ctx.lineTo(0,-210); ctx.lineTo(96,-116); ctx.lineTo(80,-116); ctx.lineTo(0,-192); ctx.lineTo(-80,-116); ctx.closePath(); ctx.fill();
+    ctx.fillStyle='#ffd34d'; ctx.fillRect(-55,-95,32,32); ctx.fillRect(23,-95,32,32);
+    ctx.fillStyle='#3a1f14'; ctx.fillRect(-14,-55,28,55);
+    ctx.fillStyle='#ffd34d'; ctx.fillRect(-4,-30,0,0);
+    ctx.fillStyle='#2e7d32'; ctx.fillRect(-72,-12,144,6); // vòng lá
+    for(let i=-6;i<=6;i++){ ctx.fillStyle=['#ff4d4d','#ffd34d','#4ade80','#38bdf8'][(i+6)%4]; ctx.beginPath(); ctx.arc(i*11,-116+(i%2?3:0),3.2,0,6.3); ctx.fill(); }
+  } else if(o.type==='tree'){
+    ctx.fillStyle='rgba(0,0,0,.18)'; ctx.beginPath(); ctx.ellipse(0,0,55,10,0,0,6.3); ctx.fill();
+    ctx.fillStyle='#5a3a22'; ctx.fillRect(-9,-28,18,28);
+    for(let i=0;i<3;i++){ const by=-26-i*52, w=78-i*17;
+      ctx.fillStyle='#1d6b3a'; ctx.beginPath(); ctx.moveTo(-w,by); ctx.lineTo(w,by); ctx.lineTo(0,by-78); ctx.closePath(); ctx.fill();
+      ctx.fillStyle='#fff'; ctx.beginPath(); ctx.moveTo(-w*.55,by-34); ctx.lineTo(0,by-78); ctx.lineTo(w*.55,by-34); ctx.lineTo(w*.2,by-24); ctx.lineTo(0,by-38); ctx.lineTo(-w*.2,by-24); ctx.closePath(); ctx.fill();
+      for(let j=0;j<4;j++){ ctx.fillStyle=['#ff4d4d','#ffd34d','#38bdf8','#f472b6'][(j+i)%4]; ctx.beginPath(); ctx.arc(-w*.6+j*w*.4,by-10-(j%2)*14,4,0,6.3); ctx.fill(); } }
+    ctx.fillStyle='#ffd34d'; star(0,-196,14,6);
+  } else if(o.type==='cane'){
+    ctx.lineCap='round'; ctx.strokeStyle='#fff'; ctx.lineWidth=22; ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(0,-130); ctx.arc(24,-130,24,Math.PI,0); ctx.stroke();
+    ctx.strokeStyle='#e03030'; ctx.lineWidth=22; ctx.setLineDash([14,18]); ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(0,-130); ctx.arc(24,-130,24,Math.PI,0); ctx.stroke(); ctx.setLineDash([]);
+  } else if(o.type==='berg'){
+    ctx.fillStyle='rgba(255,255,255,.35)'; ctx.beginPath(); ctx.ellipse(0,0,110,14,0,0,6.3); ctx.fill();
+    ctx.fillStyle='#e9faff'; ctx.beginPath(); ctx.moveTo(-90,0); ctx.lineTo(-50,-110); ctx.lineTo(-15,-70); ctx.lineTo(25,-160); ctx.lineTo(95,0); ctx.closePath(); ctx.fill();
+    ctx.fillStyle='#9ad8f2'; ctx.beginPath(); ctx.moveTo(25,-160); ctx.lineTo(95,0); ctx.lineTo(20,0); ctx.closePath(); ctx.fill();
+  } else if(o.type==='pop'){
+    ctx.fillStyle='#fff'; ctx.fillRect(-5,-120,10,120);
+    ctx.fillStyle=['#ff4d8d','#7c4dff','#ffb300'][o.seed%3]; ctx.beginPath(); ctx.arc(0,-150,46,0,6.3); ctx.fill();
+    ctx.strokeStyle='#fff'; ctx.lineWidth=9; ctx.beginPath(); for(let a=0;a<12;a+=.3){ const r=a*3.6; ctx.lineTo(Math.cos(a)*r,-150+Math.sin(a)*r); } ctx.stroke();
+  }
+  ctx.restore();
+}
+function star(x,y,R,r){ ctx.beginPath(); for(let i=0;i<10;i++){ const a=-Math.PI/2+i*Math.PI/5, rad=i%2?r:R; ctx.lineTo(x+Math.cos(a)*rad,y+Math.sin(a)*rad); } ctx.closePath(); ctx.fill(); }
+
+function drawCoin(c){
+  const s=proj(c.z); if(s<=.03) return; const x=lx(c.lane,s), y=sy(s)-(c.gift?30:40)*s+Math.sin(tAnim*4+c.z*.01)*4*s;
+  if(c.gift){
+    const w=44*s; ctx.fillStyle='#e03030'; ctx.fillRect(x-w/2,y-w/2,w,w); ctx.fillStyle='#ffd34d'; ctx.fillRect(x-4*s,y-w/2,8*s,w); ctx.fillRect(x-w/2,y-4*s,w,8*s);
+    ctx.beginPath(); ctx.arc(x-8*s,y-w/2-5*s,8*s,0,6.3); ctx.arc(x+8*s,y-w/2-5*s,8*s,0,6.3); ctx.fill(); return;
+  }
+  const r=22*s, sc=Math.abs(Math.cos(tAnim*4+c.z*.004))*.8+.2;
+  ctx.fillStyle='rgba(0,0,0,.15)'; ctx.beginPath(); ctx.ellipse(x,sy(s),r*.9,r*.25,0,0,6.3); ctx.fill();
+  ctx.fillStyle='#ffc61a'; ctx.beginPath(); ctx.ellipse(x,y,r*sc,r,0,0,6.3); ctx.fill();
+  ctx.strokeStyle='#b8860b'; ctx.lineWidth=Math.max(1,3*s); ctx.stroke();
+  ctx.fillStyle='#ffe680'; ctx.beginPath(); ctx.ellipse(x,y,r*sc*.55,r*.55,0,0,6.3); ctx.fill();
+}
+
+function drawWall(i,z,g){
+  const s=proj(z); if(s<=.03) return;
+  const o=g.opts[i], laneI=i-1, x=lx(laneI,s), y=sy(s), bw=LW*GATE_W*s, bh=165*s;
+  const chosenHere=g.resolved&&g.chosen===i;
+  if(chosenHere) return; // đã phá vỡ
+  const showRight=g.resolved&&o.ok;
+  ctx.save();
+  ctx.fillStyle='rgba(0,0,0,.2)'; ctx.beginPath(); ctx.ellipse(x,y,bw*.55,10*s,0,0,6.3); ctx.fill();
+  const col=showRight?'#2fb457':LANE_COL[i], dk=showRight?'#15702f':LANE_DK[i];
+  rr(x-bw/2,y-bh,bw,bh,8*s); ctx.fillStyle=col; ctx.fill();
+  ctx.strokeStyle=dk; ctx.lineWidth=Math.max(1,2.4*s);
+  for(let r=1;r<5;r++){ const yy=y-bh+r*bh/5; ctx.beginPath(); ctx.moveTo(x-bw/2,yy); ctx.lineTo(x+bw/2,yy); ctx.stroke();
+    for(let c=0;c<4;c++){ const xx=x-bw/2+((c+(r%2?.5:0))*bw/3.5); if(xx>x-bw/2&&xx<x+bw/2){ ctx.beginPath(); ctx.moveTo(xx,yy); ctx.lineTo(xx,yy+bh/5); ctx.stroke(); } } }
+  // tuyết trên đỉnh
+  ctx.fillStyle='#fff'; rr(x-bw/2-4*s,y-bh-12*s,bw+8*s,26*s,12*s); ctx.fill();
+  for(let k=0;k<4;k++){ ctx.beginPath(); ctx.arc(x-bw*.36+k*bw*.24,y-bh+12*s,9*s,0,6.3); ctx.fill(); }
+  // huy hiệu chữ
+  ctx.fillStyle='#fff'; ctx.beginPath(); ctx.arc(x,y-bh*.5,31*s,0,6.3); ctx.fill();
+  text(showRight?'✔':'ABC'[i],x,y-bh*.5+1*s,40*s,showRight?'#15702f':dk);
+  // biển đáp án
+  if(s>.2){
+    const bwid=bw*1.04, bhh=52*s, by=y-bh-24*s-bhh;
+    rr(x-bwid/2,by,bwid,bhh,10*s); ctx.fillStyle='#fffdf5'; ctx.fill(); ctx.lineWidth=3*s; ctx.strokeStyle=dk; ctx.stroke();
+    const fs=fit(o.t,bwid-12*s,Math.max(10,28*s),6); ctx.font=`800 ${fs}px ${FONT}`;
+    // xuống dòng nếu quá dài
+    if(ctx.measureText(o.t).width>bwid-12*s){ const ls=wrap(o.t,bwid-12*s); ls.slice(0,2).forEach((l,j)=>text(l,x,by+bhh*(ls.length>1?.3+.4*j:.5),fs,'#222')); }
+    else text(o.t,x,by+bhh/2+1,fs,'#222');
+  }
+  ctx.restore();
+}
+
+/* --- ông già Noel (nhìn từ phía sau) --- */
+function drawSanta(){
+  const x=lx(lane.pos,1), run_=state==='play'&&!paused&&run&&!run.done;
+  const t=tAnim*(run_?13:3), bob=Math.abs(Math.sin(t))*7, dl=Math.abs(lane.target-lane.pos), hop=Math.sin(Math.min(dl,1)*Math.PI)*24;
+  const lean=(lane.target-lane.pos)*.18, y=GY-bob-hop;
+  ctx.save();
+  ctx.fillStyle='rgba(0,0,0,.25)'; ctx.beginPath(); ctx.ellipse(x,GY+4,44,10,0,0,6.3); ctx.fill();
+  ctx.translate(x,y); ctx.rotate(lean);
+  const sw=Math.sin(t)*10;
+  // chân
+  ctx.fillStyle='#b3261e'; rr(-20,-46,16,30+sw*.4,6); ctx.fill(); rr(4,-46,16,30-sw*.4,6); ctx.fill();
+  ctx.fillStyle='#222'; rr(-24,-18+sw*.4,22,18,6); ctx.fill(); rr(2,-18-sw*.4,22,18,6); ctx.fill();
+  // túi quà sau lưng
+  ctx.fillStyle='#8a5a34'; ctx.beginPath(); ctx.ellipse(18,-88,34,38,.3,0,6.3); ctx.fill();
+  ctx.fillStyle='#6b431f'; ctx.fillRect(10,-128,16,10);
+  ctx.fillStyle='#ffd34d'; ctx.beginPath(); ctx.arc(26,-108,5,0,6.3); ctx.fill();
+  // thân
+  const bg=ctx.createLinearGradient(-30,0,30,0); bg.addColorStop(0,'#d63a30'); bg.addColorStop(1,'#a8231b');
+  ctx.fillStyle=bg; rr(-30,-100,60,62,18); ctx.fill();
+  ctx.fillStyle='#222'; ctx.fillRect(-30,-62,60,9); ctx.fillStyle='#ffd34d'; ctx.fillRect(-6,-63,12,11);
+  ctx.fillStyle='#fff'; rr(-32,-48,64,10,5); ctx.fill();
+  // tay
+  ctx.fillStyle='#c42d24'; ctx.save(); ctx.translate(-30,-92); ctx.rotate(-sw*.03-.3); rr(-8,0,16,34,8); ctx.fill(); ctx.restore();
+  ctx.save(); ctx.translate(30,-92); ctx.rotate(sw*.03+.3); rr(-8,0,16,34,8); ctx.fill(); ctx.restore();
+  ctx.fillStyle='#fff'; ctx.beginPath(); ctx.arc(-38,-58,9,0,6.3); ctx.arc(38,-58,9,0,6.3); ctx.fill();
+  // đầu (sau gáy): tóc trắng + mũ
+  ctx.fillStyle='#fff'; ctx.beginPath(); ctx.arc(0,-116,27,0,6.3); ctx.fill();
+  ctx.fillStyle='#ffd1a8'; ctx.beginPath(); ctx.ellipse(-27,-118,5,8,0,0,6.3); ctx.ellipse(27,-118,5,8,0,0,6.3); ctx.fill();
+  ctx.fillStyle='#d63a30'; ctx.beginPath(); ctx.arc(0,-126,27,Math.PI,0); ctx.fill();
+  ctx.fillStyle='#fff'; rr(-30,-132,60,13,6); ctx.fill();
+  ctx.save(); ctx.translate(18,-148); ctx.rotate(.5+Math.sin(t)*.15); ctx.fillStyle='#d63a30'; ctx.beginPath(); ctx.ellipse(0,10,12,20,0,0,6.3); ctx.fill(); ctx.restore();
+  ctx.fillStyle='#fff'; ctx.beginPath(); ctx.arc(26,-130+Math.sin(t)*3,9,0,6.3); ctx.fill();
+  ctx.restore();
+}
+
+/* --- HUD --- */
+function drawHUD(){
+  // bảng câu hỏi
+  const px=24,py=14,pw=950,ph=150;
+  rr(px,py,pw,ph,18); ctx.fillStyle='rgba(15,12,60,.9)'; ctx.fill(); ctx.lineWidth=4; ctx.strokeStyle='#ffd166'; ctx.stroke();
+  const q=gate?gate.q:(run?run.qs[Math.min(run.qi,run.qs.length-1)]:null);
+  if(q){
+    rr(px+14,py+14,100,100,14); ctx.fillStyle='#2b2470'; ctx.fill();
+    ctx.font=`64px ${FONT}`; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillStyle='#fff'; ctx.fillText(q.icon,px+64,py+66);
+    let fs=30; ctx.font=`800 ${fs}px ${FONT}`; let lines=wrap(q.q,pw-170);
+    while(lines.length>2&&fs>17){ fs-=2; ctx.font=`800 ${fs}px ${FONT}`; lines=wrap(q.q,pw-170); }
+    lines.slice(0,3).forEach((l,i)=>text(l,px+132,py+30+i*(fs+4),fs,'#fff','left'));
+    // chip đáp án
+    if(gate){ const cw=(pw-132-30-16)/3;
+      gate.opts.forEach((o,i)=>{
+        const cx=px+132+i*(cw+8), cy=py+ph-48; const right=gate.resolved&&o.ok, bad=gate.resolved&&gate.chosen===i&&!o.ok;
+        rr(cx,cy,cw,38,10); ctx.fillStyle=right?'#2fb457':bad?'#777':LANE_COL[i]; ctx.fill();
+        ctx.fillStyle='#fff'; ctx.beginPath(); ctx.arc(cx+19,cy+19,14,0,6.3); ctx.fill(); text('ABC'[i],cx+19,cy+20,18,LANE_DK[i]);
+        const f=fit(o.t,cw-52,19,9); text(o.t,cx+38,cy+20,f,'#fff','left');
+      }); }
+  }
+  // thanh trạng thái
+  const P=players[pi]; if(run&&P){
+    const chips=[[`🪙 ${run.coins}`,'#ffd166'],[`⭐ ${P.score}`,'#fff'],[`🔥 Combo ${run.streak}`,'#ff9a4d'],[`Câu ${Math.min(run.qi+1,run.qs.length)}/${run.qs.length}`,'#9bdcff'],[`🎅 ${P.name}`,'#fff']];
+    let x=24; ctx.font=`800 20px ${FONT}`;
+    chips.forEach(([t,c])=>{ const w=ctx.measureText(t).width+26; rr(x,py+ph+10,w,34,17); ctx.fillStyle='rgba(15,12,60,.82)'; ctx.fill(); text(t,x+13,py+ph+28,20,c,'left'); x+=w+8; });
+  }
+  // bảng xếp hạng
+  const lx0=1000, lw=264, rows=Math.min(players.length,8);
+  rr(lx0,14,lw,58+rows*38,16); ctx.fillStyle='rgba(15,12,60,.88)'; ctx.fill(); ctx.strokeStyle='#ffd166'; ctx.lineWidth=3; ctx.stroke();
+  text('🏆 Bảng điểm',lx0+lw/2,38,20,'#ffd166');
+  let ord=players.map((p,i)=>({p,i})).sort((a,b)=>b.p.score-a.p.score);
+  if(ord.length>8){ const top=ord.slice(0,8); if(!top.some(o=>o.i===pi)) top[7]=ord.find(o=>o.i===pi); ord=top; }
+  ord.forEach((o,r)=>{
+    const y=70+r*38, cur=o.i===pi&&(state==='play');
+    rr(lx0+10,y,lw-20,32,10); ctx.fillStyle=cur?'#c4271d':'rgba(255,255,255,.1)'; ctx.fill();
+    text(['🥇','🥈','🥉'][r]||(r+1)+'',lx0+28,y+17,17,'#fff');
+    const f=fit(o.p.name,120,17,9); text(o.p.name,lx0+48,y+17,f,'#fff','left');
+    text(o.p.score,lx0+lw-20,y+17,18,'#ffd166','right');
+  });
+}
+function render(){
+  const th=THEMES[themeIdx];
+  ctx.save();
+  if(shake>0) ctx.translate(rnd(-1,1)*shake*16,rnd(-1,1)*shake*16);
+  drawSky(th); drawGround(th);
+  const items=[];
+  for(const o of scenery) items.push({z:o.z,f:()=>drawObj(o)});
+  for(const c of coins) if(!c.got) items.push({z:c.z,f:()=>drawCoin(c)});
+  if(gate) for(let i=0;i<3;i++) items.push({z:gate.z,f:()=>drawWall(i,gate.z,gate)});
+  items.sort((a,b)=>b.z-a.z);
+  const pz=0; let drawn=false;
+  for(const it of items){ if(!drawn&&it.z<pz){ if(run||state==='ready'||state==='menu') drawSanta(); drawn=true; } it.f(); }
+  if(!drawn) drawSanta();
+  // hạt
+  for(const p of parts){
+    ctx.globalAlpha=clamp(p.life*1.5,0,1); ctx.fillStyle=p.c;
+    if(p.k==='dot'){ ctx.beginPath(); ctx.arc(p.x,p.y,p.s,0,6.3); ctx.fill(); }
+    else { ctx.save(); ctx.translate(p.x,p.y); ctx.rotate(p.r); ctx.fillRect(-p.s/2,-p.s/3,p.s,p.s*.66); ctx.restore(); }
+  } ctx.globalAlpha=1;
+  for(const t of texts){ ctx.globalAlpha=clamp(t.life*2,0,1); text(t.text,t.x,t.y,34,t.c); } ctx.globalAlpha=1;
+  // tuyết rơi
+  ctx.fillStyle='rgba(255,255,255,.85)'; for(const f of flakes){ ctx.beginPath(); ctx.arc(f.x,f.y,f.r,0,6.3); ctx.fill(); }
+  ctx.restore();
+  if(fade>0){ ctx.fillStyle=`rgba(255,255,255,${fade/.7*.8})`; ctx.fillRect(0,0,W,H); }
+  if(state==='play'||state==='ready'&&run){ drawHUD(); if(camOn) drawCamBubble(); }
+  if(state==='play'&&toast){ const k=toast.t/toast.dur, sc=1+Math.max(0,.4-toast.t*2); ctx.save(); ctx.globalAlpha=clamp((1-k)*3,0,1); ctx.translate(CX,380); ctx.scale(sc,sc);
+    ctx.font=`900 52px ${FONT}`; ctx.lineWidth=9; ctx.strokeStyle='rgba(10,6,40,.9)'; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.strokeText(toast.text,0,0); ctx.fillStyle=toast.color; ctx.fillText(toast.text,0,0); ctx.restore(); }
+  if(paused){ ctx.fillStyle='rgba(0,0,0,.55)'; ctx.fillRect(0,0,W,H); text('⏸ Tạm dừng',W/2,H/2,64,'#fff'); text('Nhấn P hoặc ▶ để tiếp tục',W/2,H/2+60,24,'#ffd166'); }
+}
+function drawCamBubble(){
+  const cx=105, cy=GY-10, r=62, v=$('cam');
+  ctx.save(); ctx.beginPath(); ctx.arc(cx,cy,r,0,6.3); ctx.fillStyle='#222'; ctx.fill(); ctx.clip();
+  if(v.videoWidth){ const s=Math.min(v.videoWidth,v.videoHeight); ctx.translate(cx*2,0); ctx.scale(-1,1); ctx.drawImage(v,(v.videoWidth-s)/2,(v.videoHeight-s)/2,s,s,cx-r,cy-r,r*2,r*2); }
+  ctx.restore();
+  ctx.lineWidth=6; ctx.strokeStyle='#ffd166'; ctx.beginPath(); ctx.arc(cx,cy,r,0,6.3); ctx.stroke();
+  ctx.font=`40px ${FONT}`; ctx.textAlign='center'; ctx.fillText('🎅',cx-30,cy-r+4);
+}
+
+function loop(ts){
+  const dt=Math.min(.05,(ts-last)/1000||0); last=ts;
+  update(dt); render(); requestAnimationFrame(loop);
+}
+/* khởi tạo */
+$('names').value=cfg.names; $('nq').value=String(cfg.nq); $('spd').value=String(cfg.spd);
+$('useCam').checked=!!cfg.cam; $('useMusic').checked=!!cfg.music; $('qtext').value=cfg.q;
+scenery=[]; for(let z=0;z<ZF+400;z+=150) addScenery(z);
+requestAnimationFrame(loop);
+window.__xmas={get state(){return state},get gate(){return gate},get run(){return run},lane,move,startGame,startRun};
+</script>
+</body>
+</html>
