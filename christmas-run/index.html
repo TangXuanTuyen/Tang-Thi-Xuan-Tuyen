@@ -47,7 +47,7 @@ tr.first td{color:#ffd166;font-size:1.2em}
 
   <div class="ov show" id="menu"><div class="card">
     <h1>🎄 Christmas Run 🎅</h1>
-    <p class="sub">Điều khiển ông già Noel chạy vào bức tường chứa đáp án đúng! Dùng phím ◀ ▶ (hoặc 1-2-3), nút trên màn hình hoặc vuốt trái/phải.</p>
+    <p class="sub">Điều khiển ông già Noel chạy vào bức tường chứa đáp án đúng để vượt qua thử thách – chọn sai sẽ bị tường chặn và mất 1 trong 3 mạng ❤️. Dùng phím ◀ ▶ (hoặc 1-2-3), nút trên màn hình hoặc vuốt trái/phải.</p>
     <div class="grid">
       <div>
         <label>👥 Người chơi (mỗi dòng một tên)</label>
@@ -218,7 +218,7 @@ function startRun(){
   $('ready').classList.remove('show'); ac();
   let qs=[]; while(qs.length<cfg.nq) qs=qs.concat(shuffle(bank));
   qs=qs.slice(0,cfg.nq);
-  run={qs,qi:0,streak:0,coins:0,correct:0,score:0,wait:0,done:false,doneT:0,speed:380*cfg.spd};
+  run={qs,qi:0,lives:3,streak:0,coins:0,correct:0,score:0,wait:0,done:false,doneT:0,speed:380*cfg.spd};
   dist=0; lane.target=0; lane.pos=0; coins=[]; gate=null; parts=[]; texts=[]; toast=null;
   scenery=[]; for(let z=0;z<ZF+400;z+=150) addScenery(z);
   themeIdx=(pi)%THEMES.length; state='play'; paused=false;
@@ -234,7 +234,8 @@ function spawnGate(){
   themeIdx=(pi+Math.floor(run.qi/3))%THEMES.length;
   const correct=q.ans[0];
   const opts=shuffle(q.ans.map(t=>({t,ok:t===correct})));
-  gate={z:ZF,q,opts,resolved:false,chosen:-1,timer:0};
+  gate={z:ZF,q,opts,resolved:false,chosen:-1,timer:0,ok:false,blocked:false,read:clamp(3.5+q.q.length*.05,4,8)};
+  gate.readMax=gate.read;
   // xu xen kẽ
   for(let z=450;z<ZF-380;z+=rnd(520,760)){
     const l=Math.floor(rnd(-1,2));
@@ -246,17 +247,20 @@ function resolveGate(){
   gate.resolved=true; gate.chosen=lane.target+1;
   const ok=gate.opts[gate.chosen].ok, P=players[pi];
   const x=lx(lane.pos,1), y=GY-60;
+  gate.ok=ok;
   if(ok){
     const gain=100+Math.min(run.streak,5)*20; run.streak++; run.correct++; P.correct++;
     run.score+=gain; P.score+=gain; sfx.ok();
-    toastShow(`✔ Chính xác! +${gain}`,'#7dff9b',1.7); confetti(x,y,70); shake=.15;
+    toastShow(`✔ Chính xác! Vượt qua thử thách! +${gain}`,'#7dff9b',1.7); confetti(x,y,70); shake=.15;
+    burstBricks(lane.target, LANE_COL[gate.chosen]);
+    gate.timer=1.4;
   } else {
-    run.streak=0; sfx.bad();
+    run.streak=0; run.lives--; gate.blocked=true; sfx.bad(); shake=.5; burst(x,y,'#fff',25);
     const right=gate.opts.find(o=>o.ok).t;
-    toastShow('✘ Đáp án: '+right,'#ff8a80',2.2); shake=.5; burst(x,y,'#fff',25);
+    gate.z=15;
+    if(run.lives<=0){ toastShow('💔 Hết mạng rồi!','#ff8a80',2.6); gate.timer=2.8; run.over=true; }
+    else { toastShow('✘ Sai! Đáp án: '+right,'#ff8a80',2.8); gate.timer=3; }
   }
-  burstBricks(lane.target, LANE_COL[gate.chosen]);
-  gate.timer=ok?1.4:2.4;
 }
 function finishRun(){
   run.done=true; run.doneT=1.6;
@@ -278,13 +282,14 @@ const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&qu
 /* ================= Điều khiển ================= */
 function move(d){
   if(state!=='play'||paused) return;
+  if(gate&&gate.blocked) return;
   const n=clamp(lane.target+d,-1,1); if(n!==lane.target){ lane.target=n; sfx.move(); }
 }
 document.addEventListener('keydown',e=>{
   const k=e.key;
   if(k==='ArrowLeft'||k==='a'||k==='A') move(-1);
   else if(k==='ArrowRight'||k==='d'||k==='D') move(1);
-  else if(k==='1') {lane.target=-1;} else if(k==='2'){lane.target=0;} else if(k==='3'){lane.target=1;}
+  else if(state==='play'&&!(gate&&gate.blocked)&&['1','2','3'].includes(k)) lane.target=+k-2;
   else if(k==='p'||k==='P'||k==='Escape') togglePause();
   if(['1','2','3'].includes(k)&&state==='play'&&!paused) sfx.move();
   if(k==='Enter'&&state==='ready') startRun();
@@ -332,7 +337,8 @@ function update(dt){
   if(state!=='play'||paused||!run) return;
 
   lane.pos+=(lane.target-lane.pos)*Math.min(1,dt*12);
-  const v=run.speed, dd=v*dt; dist+=dd;
+  const reading=gate&&gate.read>0, frozen=gate&&gate.blocked;
+  const v=run.speed*(reading?.3:frozen?0:1), dd=v*dt; dist+=dd;
   for(const s of scenery) s.z-=dd;
   scenery=scenery.filter(s=>s.z>-FOC+40);
   const far=scenery.reduce((m,s)=>Math.max(m,s.z),0);
@@ -347,13 +353,14 @@ function update(dt){
   }
   coins=coins.filter(c=>c.z>-FOC+60&&!c.got);
   if(gate){
-    gate.z-=dd;
-    if(!gate.resolved&&gate.z<=15) resolveGate();
+    if(reading){ gate.read-=dt; if(gate.read<=0){ gate.read=0; sfx.go(); toastShow('Chạy nào! 🏃','#ffd166',.9); } }
+    else if(!frozen) gate.z-=dd;
+    if(!gate.resolved&&!reading&&gate.z<=15) resolveGate();
     else if(gate.resolved){
       gate.timer-=dt;
       if(gate.timer<=0&&!run.done){
-        if(run.qi+1<run.qs.length){ run.qi++; const old=themeIdx; spawnGate(); if(old!==themeIdx) fade=.7; }
-        else finishRun();
+        if(run.over||run.qi+1>=run.qs.length) finishRun();
+        else { run.qi++; const old=themeIdx; spawnGate(); if(old!==themeIdx) fade=.7; }
       }
     }
   }
@@ -473,11 +480,12 @@ function drawWall(i,z,g){
   const s=proj(z); if(s<=.03) return;
   const o=g.opts[i], laneI=i-1, x=lx(laneI,s), y=sy(s), bw=LW*GATE_W*s, bh=165*s;
   const chosenHere=g.resolved&&g.chosen===i;
-  if(chosenHere) return; // đã phá vỡ
+  if(chosenHere&&g.ok) return; // đã phá vỡ
+  const wrongHit=chosenHere&&!g.ok;
   const showRight=g.resolved&&o.ok;
   ctx.save();
   ctx.fillStyle='rgba(0,0,0,.2)'; ctx.beginPath(); ctx.ellipse(x,y,bw*.55,10*s,0,0,6.3); ctx.fill();
-  const col=showRight?'#2fb457':LANE_COL[i], dk=showRight?'#15702f':LANE_DK[i];
+  const col=showRight?'#2fb457':wrongHit?'#777':LANE_COL[i], dk=showRight?'#15702f':wrongHit?'#444':LANE_DK[i];
   rr(x-bw/2,y-bh,bw,bh,8*s); ctx.fillStyle=col; ctx.fill();
   ctx.strokeStyle=dk; ctx.lineWidth=Math.max(1,2.4*s);
   for(let r=1;r<5;r++){ const yy=y-bh+r*bh/5; ctx.beginPath(); ctx.moveTo(x-bw/2,yy); ctx.lineTo(x+bw/2,yy); ctx.stroke();
@@ -487,7 +495,7 @@ function drawWall(i,z,g){
   for(let k=0;k<4;k++){ ctx.beginPath(); ctx.arc(x-bw*.36+k*bw*.24,y-bh+12*s,9*s,0,6.3); ctx.fill(); }
   // huy hiệu chữ
   ctx.fillStyle='#fff'; ctx.beginPath(); ctx.arc(x,y-bh*.5,31*s,0,6.3); ctx.fill();
-  text(showRight?'✔':'ABC'[i],x,y-bh*.5+1*s,40*s,showRight?'#15702f':dk);
+  text(showRight?'✔':wrongHit?'✘':'ABC'[i],x,y-bh*.5+1*s,40*s,showRight?'#15702f':wrongHit?'#c4271d':dk);
   // biển đáp án
   if(s>.2){
     const bwid=bw*1.04, bhh=52*s, by=y-bh-24*s-bhh;
@@ -533,6 +541,7 @@ function drawSanta(){
   ctx.save(); ctx.translate(18,-148); ctx.rotate(.5+Math.sin(t)*.15); ctx.fillStyle='#d63a30'; ctx.beginPath(); ctx.ellipse(0,10,12,20,0,0,6.3); ctx.fill(); ctx.restore();
   ctx.fillStyle='#fff'; ctx.beginPath(); ctx.arc(26,-130+Math.sin(t)*3,9,0,6.3); ctx.fill();
   ctx.restore();
+  if(gate&&gate.blocked){ for(let k=0;k<3;k++){ const a=tAnim*5+k*2.1; ctx.fillStyle='#ffd34d'; star(x+Math.cos(a)*34,y-160+Math.sin(a)*8,9,4); } }
 }
 
 /* --- HUD --- */
@@ -558,9 +567,16 @@ function drawHUD(){
   }
   // thanh trạng thái
   const P=players[pi]; if(run&&P){
-    const chips=[[`🪙 ${run.coins}`,'#ffd166'],[`⭐ ${P.score}`,'#fff'],[`🔥 Combo ${run.streak}`,'#ff9a4d'],[`Câu ${Math.min(run.qi+1,run.qs.length)}/${run.qs.length}`,'#9bdcff'],[`🎅 ${P.name}`,'#fff']];
+    const chips=[['❤️'.repeat(Math.max(0,run.lives))+'🖤'.repeat(3-Math.max(0,run.lives)),'#fff'],[`🪙 ${run.coins}`,'#ffd166'],[`⭐ ${P.score}`,'#fff'],[`🔥 Combo ${run.streak}`,'#ff9a4d'],[`Câu ${Math.min(run.qi+1,run.qs.length)}/${run.qs.length}`,'#9bdcff'],[`🎅 ${P.name}`,'#fff']];
     let x=24; ctx.font=`800 20px ${FONT}`;
     chips.forEach(([t,c])=>{ const w=ctx.measureText(t).width+26; rr(x,py+ph+10,w,34,17); ctx.fillStyle='rgba(15,12,60,.82)'; ctx.fill(); text(t,x+13,py+ph+28,20,c,'left'); x+=w+8; });
+  }
+  if(gate&&gate.read>0){
+    const bw=520,bx=CX-bw/2,by=290;
+    rr(bx,by,bw,64,16); ctx.fillStyle='rgba(15,12,60,.85)'; ctx.fill();
+    text('📖 Đọc kỹ câu hỏi… '+Math.ceil(gate.read)+'s',CX,by+24,24,'#ffd166');
+    rr(bx+20,by+43,bw-40,10,5); ctx.fillStyle='#ffffff30'; ctx.fill();
+    rr(bx+20,by+43,(bw-40)*gate.read/gate.readMax,10,5); ctx.fillStyle='#ffd166'; ctx.fill();
   }
   // bảng xếp hạng
   const lx0=1000, lw=264, rows=Math.min(players.length,8);
@@ -601,7 +617,7 @@ function render(){
   ctx.restore();
   if(fade>0){ ctx.fillStyle=`rgba(255,255,255,${fade/.7*.8})`; ctx.fillRect(0,0,W,H); }
   if(state==='play'||state==='ready'&&run){ drawHUD(); if(camOn) drawCamBubble(); }
-  if(state==='play'&&toast){ const k=toast.t/toast.dur, sc=1+Math.max(0,.4-toast.t*2); ctx.save(); ctx.globalAlpha=clamp((1-k)*3,0,1); ctx.translate(CX,380); ctx.scale(sc,sc);
+  if(state==='play'&&toast){ const k=toast.t/toast.dur, sc=1+Math.max(0,.4-toast.t*2); ctx.save(); ctx.globalAlpha=clamp((1-k)*3,0,1); ctx.translate(CX,300); ctx.scale(sc,sc);
     ctx.font=`900 52px ${FONT}`; ctx.lineWidth=9; ctx.strokeStyle='rgba(10,6,40,.9)'; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.strokeText(toast.text,0,0); ctx.fillStyle=toast.color; ctx.fillText(toast.text,0,0); ctx.restore(); }
   if(paused){ ctx.fillStyle='rgba(0,0,0,.55)'; ctx.fillRect(0,0,W,H); text('⏸ Tạm dừng',W/2,H/2,64,'#fff'); text('Nhấn P hoặc ▶ để tiếp tục',W/2,H/2+60,24,'#ffd166'); }
 }
