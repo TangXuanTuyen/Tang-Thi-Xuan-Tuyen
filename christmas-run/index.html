@@ -98,13 +98,18 @@ button.yel{background:#ffd45e;color:#3b2a00;border-bottom:6px solid #d9a21b;text
 button.yel::after{display:none}
 button.navy{background:#34478f;color:#fff;border-bottom:6px solid #1f2f6a;text-shadow:none;margin-left:10px;box-shadow:0 8px 16px #0006}
 button.navy::after{display:none}
+.mini{margin-top:8px;display:inline-flex;align-items:center;gap:8px;background:#ffffff1c;color:#fff;border:2px solid #ffffff44;border-radius:12px;padding:6px 14px;font:inherit;font-family:'Baloo 2',sans-serif;font-weight:700;font-size:14px;cursor:pointer}
+.mini:hover{background:#ffffff30}.mini .ic{width:20px;height:20px}
+#camMsg{display:none;margin-top:8px;padding:9px 12px;border-radius:12px;background:#7d1510cc;border:2px solid #ff8a80;font-size:13px;line-height:1.4;font-weight:700}
+#camMsg.ok{background:#14663a;border-color:#7dff9b}
+#camTest{display:none;margin-top:8px;width:100%;max-width:320px;border-radius:12px;border:3px solid #ffd166}
 .trophy .ic{width:clamp(80px,11vw,120px);height:clamp(80px,11vw,120px);animation:bob 2s ease-in-out infinite}
 </style>
 </head>
 <body>
 <div id="stage">
   <canvas id="cv" width="1280" height="720"></canvas>
-  <video id="cam" autoplay playsinline muted style="display:none"></video>
+  <video id="cam" autoplay playsinline muted style="position:absolute;left:0;top:0;width:4px;height:4px;opacity:.02;pointer-events:none"></video>
   <div id="ctl"><button id="bL" aria-label="Trái"><i data-ic="chevL"></i></button><button id="bR" aria-label="Phải"><i data-ic="chevR"></i></button></div>
   <div id="tools"><button id="bSnd" title="Âm thanh"><i data-ic="sound"></i></button><button id="bBg" title="Chụp lại nền camera" style="display:none"><i data-ic="camera"></i></button><button id="bPause" title="Tạm dừng (P)"><i data-ic="pause"></i></button><button id="bFs" title="Toàn màn hình"><i data-ic="expand"></i></button></div>
 
@@ -121,6 +126,7 @@ button.navy::after{display:none}
         </div>
         <label><i data-ic="pad"></i>Chế độ điều khiển</label>
         <select id="mode"><option value="hand">Tay – phím ◀ ▶ / chạm / vuốt</option><option value="cam">Tương tác camera – bước vào 1 trong 3 ô</option></select>
+        <button type="button" class="mini" id="bCamTest"><i data-ic="camera"></i>Thử camera</button><div id="camMsg"></div><canvas id="camTest" width="480" height="270"></canvas>
         <div class="chk"><input type="checkbox" id="useCam"><i data-ic="camera"></i><span>Hiện ảnh camera (chế độ Tay)</span></div>
         <div class="chk"><input type="checkbox" id="useMusic" checked><i data-ic="music"></i><span>Nhạc Jingle Bells</span></div>
       </div>
@@ -487,9 +493,10 @@ async function startGame(){
   players=names.map(n=>({name:n,score:0,correct:0,coins:0}));
   pi=0; musicOn=cfg.music; ac(); startMusic();
   if(cfg.mode==='cam'||cfg.cam){
-    const ok=await startCam();
-    if(!ok&&cfg.mode==='cam'){ alert('Không mở được camera (hãy cho phép truy cập camera). Chuyển sang chế độ Tay.'); cfg.mode='hand'; $('mode').value='hand'; }
+    const r=await startCam();
+    if(r!==true&&cfg.mode==='cam'){ camMsg(r+' Bạn có thể chọn chế độ Tay để chơi bằng phím.'); return; }
   }
+  camMsg('');
   document.body.classList.toggle('cammode',cfg.mode==='cam'); $('bBg').style.display=cfg.mode==='cam'?'':'none';
   $('menu').classList.remove('show'); $('end').classList.remove('show');
   showReady();
@@ -505,7 +512,8 @@ function showReady(){
     const tick=()=>{
       if(tok!==readyTok||state!=='ready') return;
       if(n>0){ go.innerHTML=ic('camera')+` Bước ra khỏi khung hình… ${n}`; n--; setTimeout(tick,1000); }
-      else { go.innerHTML=ic('camera')+' Đang chụp nền…'; camCalibrate(()=>{ if(tok!==readyTok) return; go.disabled=false; go.innerHTML=ic('play')+'Vào vị trí & chạy!'; }); }
+      else { go.innerHTML=ic('camera')+' Đang chụp nền…'; camCalibrate(()=>{ if(tok!==readyTok) return; go.disabled=false; go.innerHTML=ic('play')+'Vào vị trí & chạy!'; });
+        setTimeout(()=>{ if(tok===readyTok&&cam.calib){ cam.calib=null; cam.bg=null; cam.prev=null; go.disabled=false; go.innerHTML=ic('play')+'Chạy (không có nền)'; } },5000); }
     }; tick();
   } else { pv.style.display='none'; go.disabled=false; go.innerHTML=ic('play')+'Chạy thôi!'; }
 }
@@ -602,19 +610,38 @@ $('bPause').onclick=togglePause;
 $('bSnd').onclick=()=>{ muted=!muted; $('bSnd').innerHTML=ic(muted?'mute':'sound'); };
 $('bFs').onclick=()=>{ const s=$('stage'); if(document.fullscreenElement) document.exitFullscreen(); else (s.requestFullscreen||s.webkitRequestFullscreen||(()=>{})).call(s); };
 $('bBg').onclick=()=>{ toastShow('Bước ra khỏi khung hình…','#ffd166',2.2,'camera'); setTimeout(()=>camCalibrate(()=>toastShow('Đã chụp nền – vào vị trí!','#7dff9b',1.5,'check')),2000); };
+$('bCamTest').onclick=async()=>{
+  camMsg('Đang mở camera…',true); const r=await startCam();
+  if(r!==true){ camMsg(r); return; }
+  camTesting=true; $('camTest').style.display='block'; let n=3;
+  const t=()=>{ if(n>0){ camMsg(`Camera đã mở. Bước ra khỏi khung hình để máy chụp nền… ${n}`,true); n--; setTimeout(t,1000); } else { camMsg('Đang chụp nền…',true); camCalibrate(()=>camMsg('Xong! Bước vào các ô A / B / C để thử – ô đang đứng sẽ sáng lên.',true)); } };
+  t();
+};
 $('bStart').onclick=startGame; $('bGo').onclick=startRun;
 $('bAgain').onclick=()=>{ $('end').classList.remove('show'); startGame(); };
 $('bMenu').onclick=()=>{ $('end').classList.remove('show'); $('menu').classList.add('show'); state='menu'; };
 $('bReset').onclick=()=>{ $('qtext').value=DEFAULT_Q; };
+function camErrText(e){
+  const n=e&&e.name||'';
+  let m='Không mở được camera.';
+  if(n==='NotAllowedError'||n==='SecurityError') m='Trình duyệt chưa cho phép dùng camera. Hãy bấm "Cho phép" khi trình duyệt hỏi (biểu tượng camera trên thanh địa chỉ).';
+  else if(n==='NotFoundError'||n==='OverconstrainedError') m='Không tìm thấy camera trên thiết bị này.';
+  else if(n==='NotReadableError') m='Camera đang được ứng dụng khác sử dụng. Hãy tắt ứng dụng đó rồi thử lại.';
+  if(window.self!==window.top) m+=' Trang này đang chạy trong khung xem trước nên camera bị chặn: hãy tải file game về và mở bằng Chrome/Edge/Safari để dùng chế độ camera.';
+  return m;
+}
 function startCam(){
   if(camOn) return Promise.resolve(true);
-  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia) return Promise.resolve(false);
-  return navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:640,height:360},audio:false}).then(st=>{
-    const v=$('cam'); v.srcObject=st; v.play().catch(()=>{}); camOn=true; return true;
-  }).catch(()=>false);
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia) return Promise.resolve(camErrText({name:'SecurityError'})+' (Cần mở bằng https hoặc mở file trực tiếp trên máy.)');
+  return navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:640},height:{ideal:360}},audio:false}).then(st=>{
+    const v=$('cam'); v.srcObject=st; v.muted=true; const p=v.play(); if(p&&p.catch) p.catch(()=>{});
+    camOn=true; return true;
+  }).catch(e=>camErrText(e));
 }
+function camMsg(t,ok){ const m=$('camMsg'); m.style.display=t?'block':'none'; m.textContent=t||''; m.classList.toggle('ok',!!ok); }
+let camTesting=false;
 /* ----- Điều khiển bằng camera: chia khung hình thành 3 ô, ô nào có người thì chọn làn đó ----- */
-const CW=64, CH=36, cam={work:document.createElement('canvas'),bg:null,calib:null,zone:1,cand:1,candT:0,cx:null,last:0,fgN:0,thr:30};
+const CW=64, CH=36, cam={prev:null,work:document.createElement('canvas'),bg:null,calib:null,zone:1,cand:1,candT:0,cx:null,last:0,fgN:0,thr:26};
 cam.work.width=CW; cam.work.height=CH;
 function camGray(){
   const v=$('cam'); if(!camOn||!v.videoWidth) return null;
@@ -631,13 +658,20 @@ function camProcess(g,dt){
     if(c.n>=8){ cam.bg=c.sum.map(v=>v/c.n); const d=c.done; cam.calib=null; cam.zone=1; cam.cand=1; cam.cx=null; d&&d(); }
     return;
   }
-  if(!cam.bg) return;
+  if(!cam.bg){ // chưa có nền: dùng chuyển động giữa 2 khung hình
+    const pg=cam.prev; cam.prev=g; if(!pg) return;
+    let n=0,sx=0; for(let y=0;y<CH;y++) for(let x=0;x<CW;x++){ const i=y*CW+x; if(Math.abs(g[i]-pg[i])>cam.thr*.8){ n++; sx+=x; } }
+    cam.fgN=n; if(n<CW*CH*.02){ return; }
+    cam.cx=cam.cx===null?sx/n:cam.cx*.6+sx/n*.4; camZoneUpdate(cam.cx,dt); return;
+  }
   let m=0; for(let i=0;i<g.length;i++) m+=g[i]-cam.bg[i]; m/=g.length;   // bù thay đổi độ sáng chung
   let n=0, sx=0;
   for(let y=0;y<CH;y++) for(let x=0;x<CW;x++){ const i=y*CW+x; if(Math.abs(g[i]-cam.bg[i]-m)>cam.thr){ n++; sx+=x; } }
   cam.fgN=n;
-  if(n<CW*CH*.03){ cam.cx=null; return; }                                 // không thấy người
-  const cx=sx/n; cam.cx=cx;
+  if(n<CW*CH*.025){ cam.cx=null; for(let i=0;i<g.length;i++) cam.bg[i]+=(g[i]-cam.bg[i])*.02; return; }   // không có người: nền tự thích nghi ánh sáng
+  const cx=sx/n; cam.cx=cx; camZoneUpdate(cx,dt);
+}
+function camZoneUpdate(cx,dt){
   const cur=cam.zone, e1=cur===0?CW/3+3:CW/3-3, e2=cur===2?CW*2/3-3:CW*2/3+3;
   const z=cx<e1?0:(cx<e2?1:2);
   if(z!==cur){ if(cam.cand===z) cam.candT+=dt; else { cam.cand=z; cam.candT=0; } if(cam.candT>=.2){ cam.zone=z; cam.candT=0; } }
@@ -645,7 +679,7 @@ function camProcess(g,dt){
   if(state==='play'&&!paused&&!(gate&&gate.blocked)&&lane.target!==cam.zone-1){ lane.target=cam.zone-1; sfx.move(); }
 }
 function camTick(ts){
-  if(cfg.mode!=='cam'||!camOn||ts-cam.last<70) return;
+  if((cfg.mode!=='cam'&&!camTesting)||!camOn||ts-cam.last<70) return;
   const dt=Math.min(.2,(ts-cam.last)/1000); cam.last=ts;
   const g=camGray(); if(g) camProcess(g,dt);
 }
@@ -1109,6 +1143,7 @@ function drawCamBubble(){
 function loop(ts){
   const dt=Math.min(.05,(ts-last)/1000||0); last=ts;
   camTick(ts); update(dt); render();
+  if(camTesting&&state==='menu'){ const tc=$('camTest').getContext('2d'); drawCamPanel(tc,0,0,480,270); drawZones(tc,0,0,480,270); }
   if(state==='ready'&&cfg.mode==='cam'){ const pc=$('prev').getContext('2d'); drawCamPanel(pc,0,0,480,270); drawZones(pc,0,0,480,270); }
   requestAnimationFrame(loop);
 }
